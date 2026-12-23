@@ -98,7 +98,7 @@ jobs:
           "PASS $refs relative Markdown file links"
           exit 0
       - name: Download and check the self-contained Windows artifact
-        if: !cancelled() && runner.os == 'Windows' && env.LAB_PATH != ''
+        if: ${{ !cancelled() && runner.os == 'Windows' && env.LAB_PATH != '' }}
         env:
           GH_TOKEN: ${{ github.token }}
         shell: pwsh
@@ -121,7 +121,7 @@ jobs:
           if ($LASTEXITCODE) { throw 'Windows investigation failed' }
           'PASS downloaded Windows ZIP digest, file hygiene, engine, HTTP, MCP, replay and shared case'
       - name: Exercise the downloaded browser lab offline and live at two widths
-        if: !cancelled() && runner.os == 'Linux' && env.LAB_PATH != ''
+        if: ${{ !cancelled() && runner.os == 'Linux' && env.LAB_PATH != '' }}
         shell: bash
         run: |
           set -euo pipefail
@@ -212,7 +212,7 @@ jobs:
           CS
           dotnet run -c Release --no-restore -- "$LAB_PATH"
       - name: Test downloaded SQL files with SQL Server 2025 and native Ollama
-        if: !cancelled() && runner.os == 'Linux' && env.LAB_PATH != ''
+        if: ${{ !cancelled() && runner.os == 'Linux' && env.LAB_PATH != '' }}
         shell: bash
         run: |
           set -euo pipefail
