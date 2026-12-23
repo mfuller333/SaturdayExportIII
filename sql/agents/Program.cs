@@ -176,18 +176,18 @@ internal sealed class Lab(SqlConnection db)
         """,id);
 
     public string Lessons() => (string)Scalar("""
-        SELECT (SELECT LessonId,EvidenceId,Advice,EmbeddingModel,ReviewState,ProposedBy,ProposedAt,ApprovedBy,ApprovedAt,RetiredBy,RetiredAt FROM iii.Lesson ORDER BY LessonId DESC FOR JSON PATH)
+        SELECT ISNULL(CONVERT(nvarchar(max), (SELECT LessonId,EvidenceId,Advice,EmbeddingModel,ReviewState,ProposedBy,ProposedAt,ApprovedBy,ApprovedAt,RetiredBy,RetiredAt FROM iii.Lesson ORDER BY LessonId DESC FOR JSON PATH)), N'[]')
         """);
 
     public string Show(long id) => (string)Scalar("SELECT ReportJson FROM iii.Investigation WHERE RunId=@p0",id);
 
     public string History() => (string)Scalar("""
-        SELECT (SELECT TOP (100) i.RunId AS runId,i.EvidenceId AS evidenceId,e.Scenario AS scenario,
+        SELECT ISNULL(CONVERT(nvarchar(max), (SELECT TOP (100) i.RunId AS runId,i.EvidenceId AS evidenceId,e.Scenario AS scenario,
                        i.LessonId AS lessonId,i.Similarity AS similarity,i.EvidenceSimilarity AS evidenceSimilarity,
                        e.EmbeddingModel AS embeddingModel,1024 AS embeddingDimensions,i.WriterImpact AS writerImpact,
                        i.Unexplained AS unexplained,i.SavedAt AS savedAt
                 FROM iii.Investigation AS i JOIN iii.Evidence AS e ON e.EvidenceId=i.EvidenceId
-                ORDER BY i.RunId DESC FOR JSON PATH,INCLUDE_NULL_VALUES)
+                ORDER BY i.RunId DESC FOR JSON PATH,INCLUDE_NULL_VALUES)), N'[]')
         """);
 
     // Run the existing independent SQL reference, including its invalid interval cases.

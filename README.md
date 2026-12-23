@@ -10,6 +10,8 @@ It came back with 14.
 
 Apparently, I’ve taught my AI how to bill overtime.
 
+[Part II](https://github.com/mfuller333/SaturdayExportII) traced the lock to session 208. Now the sixth agent puts both waits on the same clock. Try changing just the dependency and see how many minutes you can still prove. This lab has its own examples, so no earlier installation is required.
+
 ## Choose your lab
 
 | What you want | How to run it | What survives |
