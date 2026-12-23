@@ -9,7 +9,7 @@ IF @AllowSyntheticEmbeddings <> 1 OR @AllowSyntheticEmbeddings IS NULL
 IF DB_NAME() <> N'SaturdayExportIII_Sandbox' OR @@TRANCOUNT <> 0
     THROW 51101, 'Use the isolated SaturdayExportIII_Sandbox in autocommit mode.', 1;
 IF NOT EXISTS (SELECT 1 FROM sys.database_scoped_configurations
-               WHERE name = N'PREVIEW_FEATURES' AND CONVERT(int, value) = 1)
+               WHERE name = N'PREVIEW_FEATURES' AND CONVERT(nvarchar(30), value) IN (N'1', N'ON'))
     THROW 51102, 'The DBA must already have enabled preview features on this sandbox.', 1;
 IF OBJECT_ID(N'dbo.SE3Lesson') IS NOT NULL OR OBJECT_ID(N'dbo.SE3Question') IS NOT NULL
     THROW 51103, 'Lab objects already exist. Reuse a completed lab with Compare.sql.', 1;
