@@ -7,6 +7,7 @@
     <EnableDefaultContentItems>false</EnableDefaultContentItems>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Remove="sql/agents/**/*.cs" />
     <Content Include="docs/index.html;docs/lab.css;docs/heist.jpg;docs/lab.js;docs/cases.js" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

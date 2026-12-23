@@ -1,6 +1,6 @@
 # Saturday Export III · Where Did Those 12 Minutes Go?
 
-[Play on GitHub →](lab/README.md) · [Download the lab](https://github.com/mfuller333/SaturdayExportIII/archive/refs/heads/main.zip) · [Live C# lab](#run-it-locally) · [SQL Server 2025](sql/README.md) · [MCP and review](docs/GUARDS.md) · [Read the story](ARTICLE.md) · [SQL Server Insider](https://sqlinsider.com/)
+[Play on GitHub →](lab/README.md) · [Download the lab](https://github.com/mfuller333/SaturdayExportIII/archive/refs/heads/main.zip) · [C# demo](#run-it-locally) · [Full SQL lab](sql/agents/README.md) · [MCP and review](docs/GUARDS.md) · [Read the story](ARTICLE.md) · [SQL Server Insider](https://sqlinsider.com/)
 
 [![A raccoon steals a glowing slice of the clock as a detective and a robot give chase](docs/heist.jpg)](lab/README.md)
 
@@ -9,6 +9,16 @@ I sent five agents looking for 30 missing minutes. They found 18. I hired a sixt
 It came back with 14.
 
 Apparently, I’ve taught my AI how to bill overtime.
+
+## Choose your lab
+
+| What you want | How to run it | What survives |
+|---|---|---|
+| Play the case | [Offline walkthrough](#play-offline) | Recorded examples only |
+| Test SQL on a GitHub VM | [Run the 15-minute maximum workflow](sql/agents/README.md#use-a-github-vm-for-one-investigation) | Test logs. The temporary database is removed |
+| Keep your history | [Full SQL lab](sql/agents/README.md#keep-the-evidence-on-your-own-computer) · [SQL Server 2025 Developer download](https://www.microsoft.com/en-us/sql-server/sql-server-downloads) | Evidence, reports and reviewed lessons in SQL Server |
+
+The full lab runs six C# agents with local Ollama `qwen3-embedding:0.6b` and SQL Server 2025 native 1,024-dimensional vectors. Use the current source and the [SQL setup guide](sql/agents/README.md). The browser and root C# demos still run independently.
 
 ## Play offline
 

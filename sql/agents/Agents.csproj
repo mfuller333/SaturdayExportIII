@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Data.SqlClient" Version="6.1.8" />
+    <Compile Include="../../Engine.cs" Link="Engine.cs" />
+    <Compile Include="../../Memory.cs" Link="Memory.cs" />
+    <EmbeddedResource Include="Setup.sql" LogicalName="Setup.sql" />
+    <EmbeddedResource Include="../Timeline.sql" LogicalName="Timeline.sql" />
+  </ItemGroup>
+</Project>

@@ -6,7 +6,7 @@ Use invented data on a computer you trust. Keep real traces, company names, prod
 
 [Program.cs](Program.cs) listens on `127.0.0.1:8766` for the local exercise. It allows GET requests to a fixed set of assets and five synthetic reports. It checks the host and rejects API requests marked cross-site by the browser. Those checks do not authenticate a user. Other processes on your computer may access the listener. Keep it on loopback, avoid shared hosts or port forwarding and press Ctrl+C when finished.
 
-Offline playback reads the files beside `docs/index.html`. The main C# investigation uses no database credentials, cloud models or live SQL connections. The tests and benchmark start a temporary HTTP listener on a local port.
+Offline playback reads the files beside `docs/index.html`. The portable C# demo uses no database credentials, cloud models or live SQL connections. The tests and benchmark start a temporary HTTP listener on a local port.
 
 ## Memory and approval
 
@@ -26,3 +26,4 @@ If the repository provides private vulnerability reporting, use that channel. Ot
 ## Maintainer checks
 
 Review changes to workflows, lock files and pinned action revisions. Confirm that CI keeps read-only repository permissions and that Windows packages contain only the intended output. Recheck the HTTP, MCP and human review boundaries after changes.
+\n## SQL Server 2025 investigations\n\nUse the [dedicated lab](sql/agents/README.md) only on an isolated test instance. It persists synthetic evidence and review history. Fixed synthetic descriptions go to the local Ollama embedding service. Keep database access private and separate from production. The GitHub workflow accepts the Developer license for a disposable instance, generates temporary credentials and publishes no database or model artifacts.\n

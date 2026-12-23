@@ -56,25 +56,25 @@ public static class Investigation
         return finish;
     }
 
-    private enum Gate { Shared, Parallel, Unknown }
-    private sealed record Evidence(string Id, string Title, int Runtime, Gate Gate, CaptureInterval[] Writes)
+    internal enum Gate { Shared, Parallel, Unknown }
+    internal sealed record Evidence(string Id, string Title, int Runtime, Gate Gate, CaptureInterval[] Writes)
     {
-        public int Started => 300;
-        public int Scheduled => 300;
-        public int Baseline => 54;
-        public int WriterWork => 38;
-        public CaptureInterval Lock => new("lock", 10, 28);
-        public int DirectOwner => 142;
-        public IReadOnlyDictionary<int, int?> Owners { get; } = new Dictionary<int, int?>
+        public int Started { get; init; } = 300;
+        public int Scheduled { get; init; } = 300;
+        public int Baseline { get; init; } = 54;
+        public int WriterWork { get; init; } = 38;
+        public CaptureInterval Lock { get; init; } = new("lock", 10, 28);
+        public int DirectOwner { get; init; } = 142;
+        public IReadOnlyDictionary<int, int?> Owners { get; init; } = new Dictionary<int, int?>
             { [142] = 208, [208] = null };
-        public bool PlanChanged => false;
-        public int Reads => 1_200_000;
-        public int NormalReads => 1_200_000;
-        public int LoadFinished => 292;
-        public int StatsUpdated => 296;
+        public bool PlanChanged { get; init; } = false;
+        public int Reads { get; init; } = 1_200_000;
+        public int NormalReads { get; init; } = 1_200_000;
+        public int LoadFinished { get; init; } = 292;
+        public int StatsUpdated { get; init; } = 296;
     }
 
-    private static Evidence Snapshot(string id)
+    internal static Evidence Snapshot(string id)
     {
         CaptureInterval[] writer = [new("writer", 26, 40)];
         return id switch
@@ -157,7 +157,7 @@ public static class Investigation
         return (chain.Agent, wait, chain.Head);
     }
 
-    private static AgentResult Plan(Evidence e, CancellationToken ct)
+    private static AgentResult Plan(Evidence e, CancellationToken ct, Func<string> search)
     {
         var log = new Notebook("Plan", ct);
         bool changed = log.Read("Compare completed plan", () => e.PlanChanged, b => b ? "changed" : "unchanged");
@@ -165,7 +165,7 @@ public static class Investigation
         int baseline = log.Read("Compare usual reads", () => e.NormalReads, n => n.ToString("N0", CultureInfo.InvariantCulture));
         if (changed || reads != baseline)
         {
-            log.Read("Look for earlier advice", Memory.Search, text => text);
+            log.Read("Look for earlier advice", search, text => text);
             return log.Stop("Review the plan before attributing a delay.");
         }
         return log.Stop("No plan regression in this snapshot.");
@@ -181,10 +181,10 @@ public static class Investigation
         return log.Stop(changed ? "Review the early update." : "Early update alone proves no delay.");
     }
 
-    private static AgentResult Recall(Evidence e, CancellationToken ct)
+    private static AgentResult Recall(Evidence e, CancellationToken ct, Func<string> search)
     {
         var log = new Notebook("Memory", ct);
-        string advice = log.Read("search_reviewed_lessons", Memory.Search, text => text);
+        string advice = log.Read("search_reviewed_lessons", search, text => text);
         if (string.IsNullOrWhiteSpace(advice)) return log.Stop("No reviewed advice.");
         var writes = log.Read("Cross-check writer events", () => e.Writes, a => $"{a.Length} recorded");
         if (writes.Any(w => w.End is null)) return log.Stop("A lesson cannot supply a missing timestamp.");
@@ -215,7 +215,14 @@ public static class Investigation
     internal static async Task<Report> RunWithin(string scenario, TimeSpan allowance, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
-        var e = Snapshot(scenario);
+        return await RunSnapshot(Snapshot(scenario), Memory.Search, allowance, token);
+    }
+
+    // The SQL lab supplies the exact saved evidence and one reviewed lookup result.
+    // The synthetic demo continues to supply its original fixed read-only lookup.
+    internal static async Task<Report> RunSnapshot(Evidence e, Func<string> search, TimeSpan allowance, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
         long started = Stopwatch.GetTimestamp();
         using var timer = CancellationTokenSource.CreateLinkedTokenSource(token);
         timer.CancelAfter(allowance);
@@ -223,9 +230,9 @@ public static class Investigation
         Task<T> Start<T>(Func<Evidence, CancellationToken, T> policy) => Task.Run(() => policy(e, ct), ct);
         var timing = Start(Timing);
         var locks = Start(Locks);
-        var plan = Start(Plan);
+        var plan = Start((capture, cancel) => Plan(capture, cancel, search));
         var load = Start(Load);
-        var memory = Start(Recall);
+        var memory = Start((capture, cancel) => Recall(capture, cancel, search));
         var io = Start(IO);
         try
         {
