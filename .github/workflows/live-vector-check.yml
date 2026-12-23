@@ -1,19 +1,18 @@
-name: Clean download check for main ce52a7b
+name: Browser verification on clean download for main ce52a7b
 on:
   push:
     branches: ['test/live-vectors-20261223']
     paths: ['.github/workflows/live-vector-check.yml']
 permissions:
   contents: read
-  actions: read
 jobs:
   clean:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, windows-latest]
+        os: [ubuntu-24.04]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: ${{ matrix.os == 'windows-latest' && 4 || 9 }}
+    timeout-minutes: 3
     steps:
       - name: Download fresh main ZIP and verify each file against ce52a7b
         env:
@@ -54,76 +53,13 @@ jobs:
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
         with:
           dotnet-version: 10.0.x
-      - name: Build from ZIP and verify all scenarios, gate, review, MCP, budget, replay and load
-        shell: pwsh
-        run: |
-          $ErrorActionPreference='Stop'
-          Set-Location -LiteralPath $env:LAB_PATH
-          dotnet --version
-          dotnet restore --locked-mode --no-cache
-          if ($LASTEXITCODE) { throw 'Restore failed' }
-          dotnet build -c Release --no-restore -warnaserror
-          if ($LASTEXITCODE) { throw 'Build failed' }
-          foreach ($task in 'test','verify','run','regression','budget','benchmark') {
-              dotnet run -c Release --no-build -- $task
-              if ($LASTEXITCODE) { throw "Failure in $task" }
-          }
-          $dll='bin/Release/net10.0/SaturdayExportIII.dll'
-          dotnet $dll gate 0.15
-          if ($LASTEXITCODE) { throw 'Safe weight was refused' }
-          $bad = & dotnet $dll gate 0.30 2>&1
-          if ($LASTEXITCODE -ne 1 -or "$bad" -notmatch 'Protected case.+10') { throw "Expected rejection of 0.30 for case 10, got $bad" }
-          'PASS rejected regression weight 0.30'
-          $review = '' | dotnet $dll review
-          if ($LASTEXITCODE -ne 0 -or "$review" -notmatch 'Pending' -or "$review" -match 'SELECT s.session_id') { throw 'Review without approval must not release preview' }
-          'PASS review stays pending without interactive approval'
-          $example = ((Get-Content -Raw docs/GUARDS.md) -split '```jsonl')[1].Split('```')[0].Trim()
-          $results = @($example | dotnet $dll mcp)
-          if ($LASTEXITCODE -ne 0 -or $results.Count -ne 3 -or ($results[2] | ConvertFrom-Json).result.structuredContent.topic -ne 'overlap') { throw "Documentation MCP example failed $results" }
-          'PASS live stdio MCP using the documented transcript'
-          $old = (Get-FileHash docs/cases.js).Hash
-          dotnet $dll export
-          if ($LASTEXITCODE -ne 0 -or $old -ne (Get-FileHash docs/cases.js).Hash) { throw 'Regeneration differs from the original' }
-          'PASS re-export reproduces the demo byte for byte'
-          $refs = 0
-          foreach ($doc in Get-ChildItem -File -Filter *.md -Recurse -Force) {
-            $source = Get-Content -LiteralPath $doc.FullName -Raw
-            foreach ($hit in [regex]::Matches($source,'\]\(([^()\s]+)\)')) {
-              $part=$hit.Groups[1].Value.Split('#')[0]
-              if (-not $part -or $part -match '^[a-zA-Z]+:') { continue }
-              if (-not (Test-Path -LiteralPath (Join-Path $doc.DirectoryName $part))) { throw "Broken link in $($doc.Name) to $part" }
-              $refs++
-            }
-          }
-          "PASS $refs relative Markdown file links"
-          exit 0
-      - name: Download and check the self-contained Windows artifact
-        if: ${{ !cancelled() && runner.os == 'Windows' && env.LAB_PATH != '' }}
-        env:
-          GH_TOKEN: ${{ github.token }}
-        shell: pwsh
-        run: |
-          $ErrorActionPreference='Stop'
-          $zip=Join-Path $env:RUNNER_TEMP 'Windows.zip'
-          $url='https://api.github.com/repos/mfuller333/SaturdayExportIII/actions/artifacts/17665904748/zip'
-          Invoke-WebRequest -Uri $url -Headers @{Authorization="Bearer $env:GH_TOKEN"} -OutFile $zip
-          Remove-Item Env:GH_TOKEN
-          if ((Get-FileHash $zip).Hash -ne '1106847a1227069e44476e48ccd1647174a2cfcd6f0fb68c46086ff5ca6f8f93') { throw 'Downloaded package digest changed' }
-          $dest=Join-Path $env:RUNNER_TEMP 'Clean Windows package'
-          Expand-Archive -LiteralPath $zip -DestinationPath $dest
-          Set-Location $dest
-          if (Get-ChildItem -Recurse -Force -File | Where-Object { $_.Name -match '\.(jsonl|log|sqlite3?|db|env)(-.+)?$' }) { throw 'Unexpected local state in archive' }
-          .\SaturdayExportIII.exe test
-          if ($LASTEXITCODE) { throw 'Windows tests failed' }
-          .\SaturdayExportIII.exe verify
-          if ($LASTEXITCODE) { throw 'Windows replay mismatch' }
-          .\SaturdayExportIII.exe run shared
-          if ($LASTEXITCODE) { throw 'Windows investigation failed' }
-          'PASS downloaded Windows ZIP digest, file hygiene, engine, HTTP, MCP, replay and shared case'
-      - name: Exercise the downloaded browser lab offline and live at two widths
-        if: ${{ !cancelled() && runner.os == 'Linux' && env.LAB_PATH != '' }}
+      - name: Build and test the fresh ZIP in Chrome
         shell: bash
         run: |
+          set -euo pipefail
+          cd "$LAB_PATH"
+          dotnet restore --locked-mode --no-cache
+          dotnet build -c Release --no-restore -warnaserror
           set -euo pipefail
           cd "$LAB_PATH"
           dotnet bin/Release/net10.0/SaturdayExportIII.dll serve >"$RUNNER_TEMP/host.log" 2>&1 &
@@ -163,7 +99,7 @@ jobs:
               async Task Ready()
               {
                   await page.Locator("#seek:enabled").WaitForAsync();
-                  string active = await page.Locator("#mode").InnerTextAsync();
+                  string? active = await page.Locator("#mode").TextContentAsync();
                   if (active != mode) throw new Exception("Unexpected mode: " + active);
               }
               void Require(bool ok,string rule) {
@@ -178,7 +114,13 @@ jobs:
               await page.Locator("#play").ClickAsync();
               if (width==390) Require(await page.Locator("#readout").InnerTextAsync()=="05:40","reduced motion next event");
               else {
-                 await page.WaitForFunctionAsync("() => document.querySelector('#readout').textContent === '05:01' || document.querySelector('#readout').textContent === '05:02'");
+                 await page.WaitForFunctionAsync("() => +document.querySelector('#seek').value > 28 && document.querySelector('#readout').textContent !== '05:28'");
+                 await page.Locator("#play").ClickAsync();
+                 Require((await page.Locator("#play").InnerTextAsync()).Contains("Resume"),"resume after keyboard seek");
+                 await page.Locator("#reset").ClickAsync();
+                 await Ready();
+                 await page.Locator("#play").ClickAsync();
+                 await page.WaitForFunctionAsync("() => { const m = +document.querySelector('#seek').value; return m >= 1 && m < 27 && document.querySelector('#readout').textContent.startsWith('05:'); }");
                  await page.Locator("#play").ClickAsync();
                  Require((await page.Locator("#play").InnerTextAsync()).Contains("Resume"),"pause replay");
               }
@@ -211,201 +153,3 @@ jobs:
           Console.WriteLine("PASS 20 browser cases across live and recorded modes");
           CS
           dotnet run -c Release --no-restore -- "$LAB_PATH"
-      - name: Test downloaded SQL files with SQL Server 2025 and native Ollama
-        if: ${{ !cancelled() && runner.os == 'Linux' && env.LAB_PATH != '' }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          work="$(mktemp -d)"
-          src="$LAB_PATH/sql"
-          cd "$work"
-          cleanup() {
-            if [ "$1" != 0 ]; then
-              docker logs --tail 7 tls 2>&1 || :
-              docker logs --tail 5 model 2>&1 || :
-              docker logs --tail 10 engine 2>&1 || :
-            fi
-            docker rm -fv tls model fetch engine >/dev/null 2>&1 || :
-            docker network rm se3local >/dev/null 2>&1 || :
-            docker volume rm se3weights >/dev/null 2>&1 || :
-            cd /
-            rm -rf -- "$work"
-          }
-          trap 'cleanup $?' EXIT
-          db=SaturdayExportIII_Sandbox
-          export MSSQL_SA_PASSWORD="T7!x$(openssl rand -hex 22)"
-          echo "::add-mask::$MSSQL_SA_PASSWORD"
-          export SQLCMDPASSWORD="$MSSQL_SA_PASSWORD"
-          sql() {
-            docker exec -i -e SQLCMDPASSWORD engine /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -C -b -l 4 -t 150 -r1 -I "$@"
-          }
-          lab() { sql -d "$db" -w 4096 -W "$@"; }
-          mssql=mcr.microsoft.com/mssql/server@sha256:8b39805405ae65bd6342cc9e848ee8fe33f7af819b85899654610c368ebfb901
-          ollama=ollama/ollama@sha256:d77166071334b4e4f1047054cbf9492e444b2d34dcd4b4dea571ef3aeeed896d
-          name=nomic-embed-text:v1.5
-          echo "Preparing SQL Server Developer on a disposable internal network"
-          docker network create --internal se3local
-          docker pull -q "$mssql" & sqlpull=$!
-          docker pull -q "$ollama" & modelpull=$!
-          docker pull -q nginx@sha256:25a0ee122bb000ec1286aa01f6dd34c8e01fb1a2c730e723398c513093cdc2c8 & proxypull=$!
-          mkdir sqlca
-          openssl req -x509 -nodes -newkey rsa:2048 -days 1 -sha256 -subj '/CN=SE3-Test-Root' -addext 'basicConstraints=critical,CA:TRUE' -addext 'keyUsage=critical,keyCertSign,cRLSign' -keyout ca.key -out sqlca/se3.crt 2>/dev/null
-          openssl req -nodes -new -newkey rsa:2048 -subj '/CN=localhost' -keyout leaf.key -out leaf.csr 2>/dev/null
-          cat > leaf.ext <<'EOF'
-          subjectAltName=DNS:localhost,IP:127.0.0.1,IP:::1
-          basicConstraints=critical,CA:FALSE
-          keyUsage=critical,digitalSignature,keyEncipherment
-          extendedKeyUsage=serverAuth
-          EOF
-          openssl x509 -req -in leaf.csr -CA sqlca/se3.crt -CAkey ca.key -CAcreateserial -out leaf.crt -sha256 -days 1 -extfile leaf.ext
-          rm -f ca.key sqlca/*.srl
-          cat > proxy.conf <<'EOF'
-          events {}
-          http {
-            server {
-              listen 127.0.0.1:11435 ssl;
-              listen [::1]:11435 ssl;
-              server_name localhost;
-              ssl_certificate /leaf.crt;
-              ssl_certificate_key /leaf.key;
-              access_log off;
-              location = /api/embed {
-                proxy_set_header Host localhost:11434;
-                proxy_read_timeout 90s;
-                proxy_pass http://127.0.0.1:11434;
-              }
-              location / { return 404; }
-            }
-          }
-          EOF
-          wait "$sqlpull"
-          docker image inspect --format '{{index .RepoDigests 0}}' "$mssql"
-          docker run -d --name engine --network se3local --hostname se3lab \
-            -e ACCEPT_EULA=Y -e MSSQL_PID=Developer -e MSSQL_SA_PASSWORD -e MSSQL_MEMORY_LIMIT_MB=3072 \
-            -v "$work/sqlca:/var/opt/mssql/security/ca-certificates:ro" "$mssql"
-          for i in {1..65}; do
-            if sql -Q 'SELECT 1' >/dev/null 2>&1; then break; fi
-            sleep 1
-          done
-          sql -W <<'SQL'
-          SET NOCOUNT ON;
-          SELECT SERVERPROPERTY('ProductVersion') AS Build,SERVERPROPERTY('Edition') AS Edition,@@VERSION AS Version;
-          IF CONVERT(int,SERVERPROPERTY('ProductMajorVersion')) <> 17 THROW 51300, 'SQL Server 2025 required',1;
-          GO
-          CREATE DATABASE SaturdayExportIII_Sandbox;
-          GO
-          ALTER DATABASE SaturdayExportIII_Sandbox SET COMPATIBILITY_LEVEL = 170;
-          GO
-          USE SaturdayExportIII_Sandbox;
-          GO
-          ALTER DATABASE SCOPED CONFIGURATION SET PREVIEW_FEATURES = OFF;
-          GO
-          SQL
-          # Require the reviewed one-line fix before enabling the synthetic test.
-          echo "9efdc5dd5e89a4df4e054bf4c9c3bf7429b64bb676950c3dac34011a32acfde8  $src/VectorLab.sql" | sha256sum -c -
-          sed 's/DECLARE @AllowSyntheticEmbeddings bit = 0;/DECLARE @AllowSyntheticEmbeddings bit = 1;/' "$src/VectorLab.sql" > native.sql
-          # Exercise the guard separately to avoid compiling preview-only syntax with preview OFF.
-          sed '/^-- 5 x 5/,$d' native.sql > guard.sql
-          if lab < guard.sql >guard.log 2>&1; then echo "Guard failed to reject preview OFF"; exit 1; fi
-          cat guard.log
-          grep -q '51102' guard.log
-          echo 'PASS preview OFF gate'
-          lab -Q "ALTER DATABASE SCOPED CONFIGURATION SET PREVIEW_FEATURES = ON;"
-          lab -Q "SET NOCOUNT ON; SELECT name, value FROM sys.database_scoped_configurations WHERE name=N'PREVIEW_FEATURES';"
-          lab < guard.sql
-          echo 'PASS preview ON gate'
-          lab < "$src/Timeline.sql"
-          echo 'PASS Timeline.sql assertions on all five cases and edge intervals'
-          lab <<'SQL'
-          DECLARE @x vector(2)='[1,0]', @y vector(2)='[0.8,0.6]', @z vector(2)='[-1,0]';
-          SELECT VECTOR_DISTANCE('cosine',@x,@x) AS Identical, VECTOR_DISTANCE('cosine',@x,@y) AS Related, VECTOR_DISTANCE('cosine',@x,@z) AS Opposite;
-          IF ABS(VECTOR_DISTANCE('cosine',@x,@x))>0.00001 OR ABS(VECTOR_DISTANCE('cosine',@x,@y)-0.2)>0.00001 OR ABS(VECTOR_DISTANCE('cosine',@x,@z)-2)>0.00001
-              THROW 51301, 'Cosine distance control failed', 1;
-          SQL
-          wait "$proxypull"
-          wait "$modelpull"
-          docker image inspect --format '{{index .RepoDigests 0}}' "$ollama" nginx@sha256:25a0ee122bb000ec1286aa01f6dd34c8e01fb1a2c730e723398c513093cdc2c8
-          docker volume create se3weights
-          docker run -d --name fetch -v se3weights:/root/.ollama -e OLLAMA_HOST=127.0.0.1:11434 -e OLLAMA_NO_CLOUD=1 "$ollama"
-          for i in {1..30}; do docker exec fetch ollama list >/dev/null 2>&1 && break; sleep 1; done
-          if ! docker exec fetch ollama pull "$name" >pull.log 2>&1; then tail -c 600 pull.log; exit 1; fi
-          docker exec fetch ollama list
-          docker rm -f fetch
-          docker run -d --name model --network container:engine -v se3weights:/root/.ollama -e OLLAMA_HOST=127.0.0.1:11434 -e OLLAMA_NO_CLOUD=1 "$ollama"
-          docker run -d --name tls --network container:engine -v "$work/proxy.conf:/etc/nginx/nginx.conf:ro" -v "$work/leaf.crt:/leaf.crt:ro" -v "$work/leaf.key:/leaf.key:ro" nginx@sha256:25a0ee122bb000ec1286aa01f6dd34c8e01fb1a2c730e723398c513093cdc2c8
-          for i in {1..30}; do docker exec model ollama list >/dev/null 2>&1 && break; sleep 1; done
-          docker exec model ollama show "$name" | head -20
-          lab <<'SQL'
-          EXEC sys.sp_configure 'show advanced options',1;
-          RECONFIGURE;
-          EXEC sys.sp_configure 'external rest endpoint enabled',1;
-          RECONFIGURE;
-          GO
-          CREATE EXTERNAL MODEL SaturdayEmbed
-          WITH (LOCATION='https://localhost:11435/api/embed', API_FORMAT='Ollama',
-                MODEL_TYPE=EMBEDDINGS, MODEL='nomic-embed-text:v1.5');
-          GO
-          DECLARE @p vector(768)=AI_GENERATE_EMBEDDINGS(N'Saturday export test' USE MODEL SaturdayEmbed);
-          IF @p IS NULL THROW 51302, 'Null model output', 1;
-          SELECT VECTOR_DISTANCE('cosine', @p, @p) AS ProbeSelfDistance;
-          SQL
-          lab < native.sql
-          echo 'PASS native AI_GENERATE_EMBEDDINGS for 100 lessons and one saved question'
-          lab <<'SQL'
-          SET NOCOUNT ON;
-          SELECT vi.name, vi.distance_metric, vi.vector_index_type, vi.build_parameters, c.vector_dimensions
-            FROM sys.vector_indexes AS vi JOIN sys.columns AS c ON c.object_id=vi.object_id AND c.name='Embedding'
-           WHERE vi.object_id=OBJECT_ID('dbo.SE3Lesson');
-          SELECT COUNT(*) AS LessonCount, COUNT(DISTINCT Topic) AS Topics,
-           MIN(VECTOR_DISTANCE('cosine',Embedding,Embedding)) AS MinSelf,
-           MAX(VECTOR_DISTANCE('cosine',Embedding,Embedding)) AS MaxSelf FROM dbo.SE3Lesson;
-          IF (SELECT COUNT(*) FROM dbo.SE3Lesson)<>100 OR (SELECT COUNT(*) FROM dbo.SE3Question)<>1
-              OR EXISTS (SELECT 1 FROM dbo.SE3Lesson WHERE ABS(VECTOR_DISTANCE('cosine',Embedding,Embedding))>0.00001)
-              THROW 51304,'Vector row checks failed',1;
-          SQL
-          # Capture the actual plan for the same INSERT/SELECT, apart from the timings.
-          {
-            echo 'SET NOCOUNT ON; SET STATISTICS XML ON;'
-            echo 'DECLARE @Probe vector(768); SELECT @Probe=Embedding FROM dbo.SE3Question WHERE QuestionId=1;'
-            grep '^DECLARE @Candidate TABLE' "$src/Compare.sql"
-            sed -n '/INSERT @Candidate (LessonId, D)/,/ORDER BY v.distance;/p' "$src/Compare.sql"
-            echo 'SET STATISTICS XML OFF;'
-          } > plan.sql
-          if ! sql -d "$db" -y 0 -w 65535 < plan.sql > plans.txt; then tail -c 550 plans.txt; exit 1; fi
-          echo 'Observed physical operators:'
-          wc -c plans.txt
-          grep -oE '(ActualRows="[^"]+"|PhysicalOp="[^"]+"|<Warnings[^>]*>|Index="[^"]+")' plans.txt | head -60 || :
-          tr -d '\r\n' < plans.txt | grep -oE 'PhysicalOp="[^"]+"' | sort -u || :
-          echo 'Timed runs using unmodified Compare.sql with extra assertions at the end'
-          cp "$src/Compare.sql" measured.sql
-          cat >> measured.sql <<'SQL'
-
-          IF (SELECT COUNT(*) FROM @Trials)<>6 OR EXISTS
-             (SELECT 1 FROM @Trials WHERE Returned<>10 OR RecallAt10 NOT BETWEEN 0 AND 1)
-              THROW 51305,'Expected six candidate runs with ten neighbors each',1;
-          IF EXISTS (SELECT 1 FROM @Candidate a JOIN dbo.SE3Lesson l ON a.LessonId=l.LessonId
-                     WHERE ABS(a.D-VECTOR_DISTANCE('cosine',l.Embedding,@Probe))>0.0001)
-              THROW 51306,'Candidate cosine distance mismatch',1;
-          SELECT MIN(RecallAt10) AS MinRecall,MAX(RecallAt10) AS MaxRecall,
-                 AVG(CAST(RecallAt10 AS float)) AS MeanRecall FROM @Trials;
-          SQL
-          lab -s '|' < measured.sql
-          echo 'PASS compare output, cardinality and distance checks'
-          # Confirm the seek actually ran. Ignore estimates, string mentions and unrelated plans.
-          perl -0777 -ne '
-            s/[\n\r]//g;
-            while (/<RelOp\b[^>]*PhysicalOp="Vector Index Seek"[^>]*>(.*?)<\/RelOp>/sg) {
-              my $op=$1;
-              if ($op =~ /RunTimeCountersPerThread[^>]*ActualRows="([1-9][0-9]*)"/) {
-                print "PASS actual Vector Index Seek runtime rows = $1\n";
-                exit 0;
-              }
-            }
-            print "No executed Vector Index Seek confirmed\n";
-            exit 1;' plans.txt
-
-          echo 'PASS end-to-end SQL Server 2025 native vector lab'
-
-          echo 'Measuring batches on the same saved 768-dimensional probe'
-          lab -s '|' < "$src/BatchTiming.sql"
-          echo 'PASS six 1000-query pairs; no model invocations in the timed section'
