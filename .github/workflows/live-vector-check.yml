@@ -1,0 +1,222 @@
+name: Live SQL Server 2025 vector check
+on:
+  push:
+    branches: ['test/live-vectors-20261223']
+    paths: ['.github/workflows/live-vector-check.yml']
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 9
+    steps:
+      - name: Fetch only the reviewed Part III SQL scripts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: f22484ba6b8e1424f77160d89e84232c64be34b4
+          persist-credentials: false
+          sparse-checkout: sql
+      - name: Run disposable SQL Server Developer, local CPU embeddings, plan and recall checks
+        shell: bash
+        run: |
+          set -euo pipefail
+          work="$(mktemp -d)"
+          src="$PWD/sql"
+          cd "$work"
+          cleanup() {
+            if [ "$1" != 0 ]; then
+              docker logs --tail 7 tls 2>&1 || :
+              docker logs --tail 5 model 2>&1 || :
+              docker logs --tail 10 engine 2>&1 || :
+            fi
+            docker rm -fv tls model fetch engine >/dev/null 2>&1 || :
+            docker network rm se3local >/dev/null 2>&1 || :
+            docker volume rm se3weights >/dev/null 2>&1 || :
+            cd /
+            rm -rf -- "$work"
+          }
+          trap 'cleanup $?' EXIT
+          db=SaturdayExportIII_Sandbox
+          export MSSQL_SA_PASSWORD="T7!x$(openssl rand -hex 22)"
+          echo "::add-mask::$MSSQL_SA_PASSWORD"
+          export SQLCMDPASSWORD="$MSSQL_SA_PASSWORD"
+          sql() {
+            docker exec -i -e SQLCMDPASSWORD engine /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -C -b -l 4 -t 150 -r1 -I "$@"
+          }
+          lab() { sql -d "$db" -w 4096 -W "$@"; }
+          mssql=mcr.microsoft.com/mssql/server:2025-latest
+          ollama=ollama/ollama:latest
+          name=nomic-embed-text:v1.5
+          echo "Preparing SQL Server Developer on a disposable internal network"
+          docker network create --internal se3local
+          docker pull -q "$mssql" & sqlpull=$!
+          docker pull -q "$ollama" & modelpull=$!
+          docker pull -q nginx:alpine & proxypull=$!
+          mkdir sqlca
+          openssl req -x509 -nodes -newkey rsa:2048 -days 1 -sha256 -subj '/CN=SE3-Test-Root' -addext 'basicConstraints=critical,CA:TRUE' -addext 'keyUsage=critical,keyCertSign,cRLSign' -keyout ca.key -out sqlca/se3.crt 2>/dev/null
+          openssl req -nodes -new -newkey rsa:2048 -subj '/CN=localhost' -keyout leaf.key -out leaf.csr 2>/dev/null
+          cat > leaf.ext <<'EOF'
+          subjectAltName=DNS:localhost,IP:127.0.0.1,IP:::1
+          basicConstraints=critical,CA:FALSE
+          keyUsage=critical,digitalSignature,keyEncipherment
+          extendedKeyUsage=serverAuth
+          EOF
+          openssl x509 -req -in leaf.csr -CA sqlca/se3.crt -CAkey ca.key -CAcreateserial -out leaf.crt -sha256 -days 1 -extfile leaf.ext
+          rm -f ca.key sqlca/*.srl
+          cat > proxy.conf <<'EOF'
+          events {}
+          http {
+            server {
+              listen 127.0.0.1:11435 ssl;
+              listen [::1]:11435 ssl;
+              server_name localhost;
+              ssl_certificate /leaf.crt;
+              ssl_certificate_key /leaf.key;
+              access_log off;
+              location = /api/embed {
+                proxy_set_header Host localhost:11434;
+                proxy_read_timeout 90s;
+                proxy_pass http://127.0.0.1:11434;
+              }
+              location / { return 404; }
+            }
+          }
+          EOF
+          wait "$sqlpull"
+          docker image inspect --format '{{index .RepoDigests 0}}' "$mssql"
+          docker run -d --name engine --network se3local --hostname se3lab \
+            -e ACCEPT_EULA=Y -e MSSQL_PID=Developer -e MSSQL_SA_PASSWORD -e MSSQL_MEMORY_LIMIT_MB=3072 \
+            -v "$work/sqlca:/var/opt/mssql/security/ca-certificates:ro" "$mssql"
+          for i in {1..65}; do
+            if sql -Q 'SELECT 1' >/dev/null 2>&1; then break; fi
+            sleep 1
+          done
+          sql -W <<'SQL'
+          SET NOCOUNT ON;
+          SELECT SERVERPROPERTY('ProductVersion') AS Build,SERVERPROPERTY('Edition') AS Edition,@@VERSION AS Version;
+          IF CONVERT(int,SERVERPROPERTY('ProductMajorVersion')) <> 17 THROW 51300, 'SQL Server 2025 required',1;
+          GO
+          CREATE DATABASE SaturdayExportIII_Sandbox;
+          GO
+          ALTER DATABASE SaturdayExportIII_Sandbox SET COMPATIBILITY_LEVEL = 170;
+          GO
+          USE SaturdayExportIII_Sandbox;
+          GO
+          ALTER DATABASE SCOPED CONFIGURATION SET PREVIEW_FEATURES = ON;
+          GO
+          SQL
+          lab < "$src/Timeline.sql"
+          echo 'PASS Timeline.sql assertions on all five cases and edge intervals'
+          lab <<'SQL'
+          DECLARE @x vector(2)='[1,0]', @y vector(2)='[0.8,0.6]', @z vector(2)='[-1,0]';
+          SELECT VECTOR_DISTANCE('cosine',@x,@x) AS Identical, VECTOR_DISTANCE('cosine',@x,@y) AS Related, VECTOR_DISTANCE('cosine',@x,@z) AS Opposite;
+          IF ABS(VECTOR_DISTANCE('cosine',@x,@x))>0.00001 OR ABS(VECTOR_DISTANCE('cosine',@x,@y)-0.2)>0.00001 OR ABS(VECTOR_DISTANCE('cosine',@x,@z)-2)>0.00001
+              THROW 51301, 'Cosine distance control failed', 1;
+          SQL
+          wait "$proxypull"
+          wait "$modelpull"
+          docker image inspect --format '{{index .RepoDigests 0}}' "$ollama" nginx:alpine
+          docker volume create se3weights
+          docker run -d --name fetch -v se3weights:/root/.ollama -e OLLAMA_HOST=127.0.0.1:11434 -e OLLAMA_NO_CLOUD=1 "$ollama"
+          for i in {1..30}; do docker exec fetch ollama list >/dev/null 2>&1 && break; sleep 1; done
+          if ! docker exec fetch ollama pull "$name" >pull.log 2>&1; then tail -c 600 pull.log; exit 1; fi
+          docker exec fetch ollama list
+          docker rm -f fetch
+          docker run -d --name model --network container:engine -v se3weights:/root/.ollama -e OLLAMA_HOST=127.0.0.1:11434 -e OLLAMA_NO_CLOUD=1 "$ollama"
+          docker run -d --name tls --network container:engine -v "$work/proxy.conf:/etc/nginx/nginx.conf:ro" -v "$work/leaf.crt:/leaf.crt:ro" -v "$work/leaf.key:/leaf.key:ro" nginx:alpine
+          for i in {1..30}; do docker exec model ollama list >/dev/null 2>&1 && break; sleep 1; done
+          docker exec model ollama show "$name" | head -20
+          sed 's/DECLARE @AllowSyntheticEmbeddings bit = 0;/DECLARE @AllowSyntheticEmbeddings bit = 1;/' "$src/VectorLab.sql" > native.sql
+          native=1
+          lab <<'SQL' || native=0
+          EXEC sys.sp_configure 'show advanced options',1;
+          RECONFIGURE;
+          EXEC sys.sp_configure 'external rest endpoint enabled',1;
+          RECONFIGURE;
+          GO
+          CREATE EXTERNAL MODEL SaturdayEmbed
+          WITH (LOCATION='https://localhost:11435/api/embed', API_FORMAT='Ollama',
+                MODEL_TYPE=EMBEDDINGS, MODEL='nomic-embed-text:v1.5');
+          GO
+          DECLARE @p vector(768)=AI_GENERATE_EMBEDDINGS(N'Saturday export test' USE MODEL SaturdayEmbed);
+          IF @p IS NULL THROW 51302, 'Null model output', 1;
+          SELECT VECTOR_DISTANCE('cosine', @p, @p) AS ProbeSelfDistance;
+          SQL
+          if (( native )); then lab < native.sql || native=0; fi
+          if (( !native )); then
+            echo "::warning::SQL-native embedding setup failed. Testing storage and retrieval separately using local Ollama."
+            # Only if setup stopped before creating its first table. Never drop an existing object.
+            lab -Q "IF OBJECT_ID('dbo.SE3Question') IS NOT NULL THROW 51303,'Inspect partially loaded lab',1;"
+            sed -n '/^DECLARE @Seeds TABLE/,/^DECLARE @Probe /{ /^DECLARE @Probe /!p; }' native.sql > seeds.sql
+            {
+              echo 'SET NOCOUNT ON;'
+              cat seeds.sql
+              echo 'SELECT 0 AS Id,@Question AS txt UNION ALL SELECT LessonId,Advice FROM @Seeds ORDER BY Id;'
+            } | lab -h -1 -s '|' | tr -d '\r' | sed -E 's/^ *[0-9]+ *[|] *//;s/[[:space:]]+$//;/^$/d' > texts.txt
+            test "$(wc -l < texts.txt)" -eq 101
+            jq -Rn --arg model "$name" '{model:$model,input:[inputs]}' < texts.txt > payload
+            docker exec tls wget -qO- --header='Content-Type: application/json' --post-data="$(cat payload)" http://127.0.0.1:11434/api/embed > out.json
+            jq -e '(.embeddings|length)==101 and all(.embeddings[]; length==768 and all(.[];type=="number" and isfinite))' out.json >/dev/null
+            {
+              cat seeds.sql
+              echo 'DECLARE @Batch TABLE(Id int PRIMARY KEY, Embedding vector(768) NOT NULL);'
+              jq -r '.embeddings|to_entries[]|"INSERT @Batch VALUES (\(.key),CAST(\u0027\(.value|tojson)\u0027 AS vector(768)));"' out.json
+              echo 'DECLARE @Probe vector(768); SELECT @Probe=Embedding FROM @Batch WHERE Id=0;'
+              sed -n '/^CREATE TABLE dbo.SE3Question/,$p' native.sql |
+                sed 's/AI_GENERATE_EMBEDDINGS(Advice USE MODEL SaturdayEmbed)/b.Embedding/;s/^FROM @Seeds;$/FROM @Seeds s JOIN @Batch b ON s.LessonId=b.Id;/'
+            } | lab
+          else
+            echo 'PASS AI_GENERATE_EMBEDDINGS 100 synthetic lessons plus one saved question using SaturdayEmbed'
+          fi
+          lab <<'SQL'
+          SET NOCOUNT ON;
+          SELECT vi.name, vi.distance_metric, vi.vector_index_type, vi.build_parameters, c.vector_dimensions
+            FROM sys.vector_indexes AS vi JOIN sys.columns AS c ON c.object_id=vi.object_id AND c.name='Embedding'
+           WHERE vi.object_id=OBJECT_ID('dbo.SE3Lesson');
+          SELECT COUNT(*) AS LessonCount, COUNT(DISTINCT Topic) AS Topics,
+           MIN(VECTOR_DISTANCE('cosine',Embedding,Embedding)) AS MinSelf,
+           MAX(VECTOR_DISTANCE('cosine',Embedding,Embedding)) AS MaxSelf FROM dbo.SE3Lesson;
+          IF (SELECT COUNT(*) FROM dbo.SE3Lesson)<>100 OR (SELECT COUNT(*) FROM dbo.SE3Question)<>1
+              OR EXISTS (SELECT 1 FROM dbo.SE3Lesson WHERE ABS(VECTOR_DISTANCE('cosine',Embedding,Embedding))>0.00001)
+              THROW 51304,'Vector row checks failed',1;
+          SQL
+          # Capture the actual plan for the same INSERT/SELECT, apart from the timings.
+          {
+            echo 'SET NOCOUNT ON; SET STATISTICS XML ON;'
+            echo 'DECLARE @Probe vector(768); SELECT @Probe=Embedding FROM dbo.SE3Question WHERE QuestionId=1;'
+            grep '^DECLARE @Candidate TABLE' "$src/Compare.sql"
+            sed -n '/INSERT @Candidate (LessonId, D)/,/ORDER BY v.distance;/p' "$src/Compare.sql"
+            echo 'SET STATISTICS XML OFF;'
+          } > plan.sql
+          if ! sql -d "$db" -y 0 -w 65535 < plan.sql > plans.txt; then tail -c 550 plans.txt; exit 1; fi
+          echo 'Observed physical operators:'
+          tr -d '\r\n' < plans.txt | grep -oE 'PhysicalOp="[^"]+"' | sort -u || :
+          echo 'Timed runs using unmodified Compare.sql with extra assertions at the end'
+          cp "$src/Compare.sql" measured.sql
+          cat >> measured.sql <<'SQL'
+
+          IF (SELECT COUNT(*) FROM @Trials)<>6 OR EXISTS
+             (SELECT 1 FROM @Trials WHERE Returned<>10 OR RecallAt10 NOT BETWEEN 0 AND 1)
+              THROW 51305,'Expected six candidate runs with ten neighbors each',1;
+          IF EXISTS (SELECT 1 FROM @Candidate a JOIN dbo.SE3Lesson l ON a.LessonId=l.LessonId
+                     WHERE ABS(a.D-VECTOR_DISTANCE('cosine',l.Embedding,@Probe))>0.0001)
+              THROW 51306,'Candidate cosine distance mismatch',1;
+          SELECT MIN(RecallAt10) AS MinRecall,MAX(RecallAt10) AS MaxRecall,
+                 AVG(CAST(RecallAt10 AS float)) AS MeanRecall FROM @Trials;
+          SQL
+          lab -s '|' < measured.sql
+          echo 'PASS compare output, cardinality and distance checks'
+          # Confirm the seek actually ran. Ignore estimates, string mentions and unrelated plans.
+          perl -0777 -ne '
+            s/[\n\r]//g;
+            while (/<RelOp\b[^>]*PhysicalOp="Vector Index Seek"[^>]*>(.*?)<\/RelOp>/sg) {
+              my $op=$1;
+              if ($op =~ /RunTimeCountersPerThread[^>]*ActualRows="([1-9][0-9]*)"/) {
+                print "PASS actual Vector Index Seek runtime rows = $1\n";
+                exit 0;
+              }
+            }
+            print "No executed Vector Index Seek confirmed\n";
+            exit 1;' plans.txt
+          test "$native" -eq 1
+          echo 'PASS end-to-end SQL Server 2025 native vector lab'
