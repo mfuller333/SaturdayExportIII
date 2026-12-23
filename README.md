@@ -2,7 +2,7 @@
 
 On December 23, 2026, SQL Server returned the same ten neighbors for exact and indexed search. The first lesson that met the evidence rule came fifth. The first four assumed a parallel path we had yet to prove.
 
-[Full lab](https://github.com/mfuller333/SaturdayExportIII/tree/main) · [Successful run](https://github.com/mfuller333/SaturdayExportIII/actions/runs/51342300163) · [Workflow](.github/workflows/live-vector-check.yml) · [SQL guide](sql/README.md)
+[Full lab](https://github.com/mfuller333/SaturdayExportIII/tree/main) · [Successful run](https://github.com/mfuller333/SaturdayExportIII/actions/runs/51342300163) · [Workflow](https://github.com/mfuller333/SaturdayExportIII/blob/36263251cf8dca303e82f4af3554a40cedbcf8f2/.github/workflows/live-vector-check.yml) · [SQL guide](sql/README.md)
 
 ## What actually ran
 
@@ -30,4 +30,11 @@ Single calls read as zero on this timer. [BatchTiming.sql](sql/BatchTiming.sql) 
 
 The median batch divided by 1,000 gives 0.257 ms for exact search and 1.125 ms for indexed search per lookup. These timings exclude model work, index construction, plan capture and network time. One repeated probe on 100 rows cannot establish recall or speed for other questions or a larger database.
 
-For the full lab, apply the one-line guard fix to main before release. Keep BatchTiming.sql as a separate optional exercise. This isolated test branch is not a replacement for the application branch.
+## Verification from fresh downloads
+
+The [SQL fix and optional batch timer](https://github.com/mfuller333/SaturdayExportIII/commit/ce52a7b4ae34cf0a8f42fe4add90a2eb7e027f42) landed on main at `ce52a7b`. The [regular checks and Windows packaging](https://github.com/mfuller333/SaturdayExportIII/actions/runs/51344322316) passed.
+
+- [Windows](https://github.com/mfuller333/SaturdayExportIII/actions/runs/51344847249/job/158625143608) and [Linux](https://github.com/mfuller333/SaturdayExportIII/actions/runs/51344847249/job/158625142722) each downloaded a fresh source ZIP, verified all 44 files against that commit and built Release with zero warnings. Each ran 37 engine checks including 500 generated interval sets, the five case replays, the approval and budget checks, the MCP transcript and 400 loopback HTTP requests across four concurrency levels. All 95 relative Markdown file links resolved. Windows also downloaded the self-contained package, verified its digest and ran the packaged executable.
+- The Linux job ran the SQL scripts from that ZIP. The preview guard passed with preview off and on. SQL Server generated 101 embeddings, executed a Vector Index Seek and matched all ten exact neighbors on all six measurements of the same question. The fresh medians were 0.204 ms per exact lookup and 0.989 ms per indexed lookup on this small sample.
+- The first Linux job shows a failure in the browser test. The harness compared a CSS-capitalized label with mixed-case text. The [first retry](https://github.com/mfuller333/SaturdayExportIII/actions/runs/51345743470) tried to reset a case before its verdict revealed the button. The corrected harness reads the underlying label, checks Resume and Replay separately and uses Reset after the verdict. No application changes were necessary.
+- The [final Chrome run](https://github.com/mfuller333/SaturdayExportIII/actions/runs/51346094347) verified a new download against the same commit. All 20 cases passed across recorded and live C# modes at 390 and 1366 pixels. The tests exercised the keyboard, reduced motion, replay, answers, six-agent reports, trace expansion, layout and case navigation. The server refused a cross-site request and interactive approval showed only the read-only metadata preview.
