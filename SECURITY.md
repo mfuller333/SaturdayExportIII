@@ -26,4 +26,8 @@ If the repository provides private vulnerability reporting, use that channel. Ot
 ## Maintainer checks
 
 Review changes to workflows, lock files and pinned action revisions. Confirm that CI keeps read-only repository permissions and that Windows packages contain only the intended output. Recheck the HTTP, MCP and human review boundaries after changes.
-\n## SQL Server 2025 investigations\n\nUse the [dedicated lab](sql/agents/README.md) only on an isolated test instance. It persists synthetic evidence and review history. Fixed synthetic descriptions go to the local Ollama embedding service. Keep database access private and separate from production. The GitHub workflow accepts the Developer license for a disposable instance, generates temporary credentials and publishes no database or model artifacts.\n
+
+## SQL Server 2025 investigations
+
+Use the [dedicated lab](sql/agents/README.md) only on an isolated test instance. It persists synthetic evidence and review history. Fixed synthetic descriptions go to the local Ollama embedding service. Keep database access private and separate from production. The GitHub workflow accepts the Developer license for a disposable instance, generates temporary credentials and publishes no database or model artifacts.
+

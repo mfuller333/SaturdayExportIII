@@ -18,4 +18,6 @@ The query worker and writer both belong to this run. How many distinct minutes d
 - [B · 32. Count the blocking chain once and add the writer.](receipts.md)
 - [C · 30. Put all three rows on one clock.](clock.md)
 
-This is a guided replay of synthetic data. Follow the links to make your choices. No answers are saved. [Run the six C# agents](../README.md#run-it-locally) to see their traces.
+This is a guided replay of synthetic data. Follow the links to make your choices. No answers are saved. [Run the C# demo](../README.md#run-it-locally) to see the six agents’ traces.
+
+Want the assistant to remember last Saturday? [Open the full SQL Server 2025 lab](../sql/agents/README.md) for local embeddings, lesson review and saved investigations.

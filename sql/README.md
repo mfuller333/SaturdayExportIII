@@ -1,6 +1,8 @@
 # The Saturday clock in SQL Server 2025
 
-Run [Timeline.sql](Timeline.sql) first. It works independently of the C# app, uses table variables and never contacts a model. In SSMS, select a test database and execute the entire file in a single batch. A failed assertion raises error 51000 or 51001.
+For six C# agents, real local embeddings and saved reports, [open the full SQL Server 2025 lab](agents/README.md). Choose a temporary GitHub VM or keep your history on your own instance.
+
+For the standalone T-SQL exercise, run [Timeline.sql](Timeline.sql) first. It works independently of the C# app, uses table variables and never contacts a model. In SSMS, select a test database and execute the entire file in a single batch. A failed assertion raises error 51000 or 51001.
 
 ## How much time can I explain?
 
