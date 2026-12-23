@@ -103,7 +103,7 @@ jobs:
                   if (active != mode) throw new Exception("Unexpected mode: " + active);
               }
               void Require(bool ok,string rule) {
-                  if (!ok) errors.Add($"{mode}, {width}px: {rule}");
+                  if (!ok) { errors.Add($"{mode}, {width}px: {rule}"); Console.WriteLine("Assertion failed: " + errors.Last()); }
               }
               await Ready();
               Require(await page.EvaluateAsync<bool>("Array.from(document.images).every(i=>i.complete && i.naturalWidth>0)"),"image load");
@@ -117,7 +117,7 @@ jobs:
                  await page.WaitForFunctionAsync("() => +document.querySelector('#seek').value > 28 && document.querySelector('#readout').textContent !== '05:28'");
                  await page.Locator("#play").ClickAsync();
                  Require((await page.Locator("#play").InnerTextAsync()).Contains("Resume"),"resume after keyboard seek");
-                 await page.Locator("#reset").ClickAsync();
+                 await page.Locator("#choices button").First.ClickAsync();
                  await Ready();
                  await page.Locator("#play").ClickAsync();
                  await page.WaitForFunctionAsync("() => { const m = +document.querySelector('#seek').value; return m >= 1 && m < 27 && document.querySelector('#readout').textContent.startsWith('05:'); }");
