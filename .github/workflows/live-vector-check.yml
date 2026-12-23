@@ -8,7 +8,7 @@ permissions:
 jobs:
   native:
     runs-on: ubuntu-24.04
-    timeout-minutes: 9
+    timeout-minutes: 6
     steps:
       - name: Fetch only the reviewed Part III SQL scripts
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -44,14 +44,14 @@ jobs:
             docker exec -i -e SQLCMDPASSWORD engine /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -C -b -l 4 -t 150 -r1 -I "$@"
           }
           lab() { sql -d "$db" -w 4096 -W "$@"; }
-          mssql=mcr.microsoft.com/mssql/server:2025-latest
-          ollama=ollama/ollama:latest
+          mssql=mcr.microsoft.com/mssql/server@sha256:8b39805405ae65bd6342cc9e848ee8fe33f7af819b85899654610c368ebfb901
+          ollama=ollama/ollama@sha256:d77166071334b4e4f1047054cbf9492e444b2d34dcd4b4dea571ef3aeeed896d
           name=nomic-embed-text:v1.5
           echo "Preparing SQL Server Developer on a disposable internal network"
           docker network create --internal se3local
           docker pull -q "$mssql" & sqlpull=$!
           docker pull -q "$ollama" & modelpull=$!
-          docker pull -q nginx:alpine & proxypull=$!
+          docker pull -q nginx@sha256:25a0ee122bb000ec1286aa01f6dd34c8e01fb1a2c730e723398c513093cdc2c8 & proxypull=$!
           mkdir sqlca
           openssl req -x509 -nodes -newkey rsa:2048 -days 1 -sha256 -subj '/CN=SE3-Test-Root' -addext 'basicConstraints=critical,CA:TRUE' -addext 'keyUsage=critical,keyCertSign,cRLSign' -keyout ca.key -out sqlca/se3.crt 2>/dev/null
           openssl req -nodes -new -newkey rsa:2048 -subj '/CN=localhost' -keyout leaf.key -out leaf.csr 2>/dev/null
@@ -102,9 +102,23 @@ jobs:
           GO
           USE SaturdayExportIII_Sandbox;
           GO
-          ALTER DATABASE SCOPED CONFIGURATION SET PREVIEW_FEATURES = ON;
+          ALTER DATABASE SCOPED CONFIGURATION SET PREVIEW_FEATURES = OFF;
           GO
           SQL
+          # Apply precisely the proposed SQL guard fix to the disposable checkout.
+          sed -i "s/CONVERT(int, value) = 1/CONVERT(nvarchar(30), value) IN (N'1', N'ON')/" "$src/VectorLab.sql"
+          echo "9efdc5dd5e89a4df4e054bf4c9c3bf7429b64bb676950c3dac34011a32acfde8  $src/VectorLab.sql" | sha256sum -c -
+          sed 's/DECLARE @AllowSyntheticEmbeddings bit = 0;/DECLARE @AllowSyntheticEmbeddings bit = 1;/' "$src/VectorLab.sql" > native.sql
+          # Exercise the guard separately to avoid compiling preview-only syntax with preview OFF.
+          sed '/^-- 5 x 5/,$d' native.sql > guard.sql
+          if lab < guard.sql >guard.log 2>&1; then echo "Guard failed to reject preview OFF"; exit 1; fi
+          cat guard.log
+          grep -q '51102' guard.log
+          echo 'PASS preview OFF gate'
+          lab -Q "ALTER DATABASE SCOPED CONFIGURATION SET PREVIEW_FEATURES = ON;"
+          lab -Q "SET NOCOUNT ON; SELECT name, value FROM sys.database_scoped_configurations WHERE name=N'PREVIEW_FEATURES';"
+          lab < guard.sql
+          echo 'PASS preview ON gate'
           lab < "$src/Timeline.sql"
           echo 'PASS Timeline.sql assertions on all five cases and edge intervals'
           lab <<'SQL'
@@ -115,7 +129,7 @@ jobs:
           SQL
           wait "$proxypull"
           wait "$modelpull"
-          docker image inspect --format '{{index .RepoDigests 0}}' "$ollama" nginx:alpine
+          docker image inspect --format '{{index .RepoDigests 0}}' "$ollama" nginx@sha256:25a0ee122bb000ec1286aa01f6dd34c8e01fb1a2c730e723398c513093cdc2c8
           docker volume create se3weights
           docker run -d --name fetch -v se3weights:/root/.ollama -e OLLAMA_HOST=127.0.0.1:11434 -e OLLAMA_NO_CLOUD=1 "$ollama"
           for i in {1..30}; do docker exec fetch ollama list >/dev/null 2>&1 && break; sleep 1; done
@@ -123,12 +137,10 @@ jobs:
           docker exec fetch ollama list
           docker rm -f fetch
           docker run -d --name model --network container:engine -v se3weights:/root/.ollama -e OLLAMA_HOST=127.0.0.1:11434 -e OLLAMA_NO_CLOUD=1 "$ollama"
-          docker run -d --name tls --network container:engine -v "$work/proxy.conf:/etc/nginx/nginx.conf:ro" -v "$work/leaf.crt:/leaf.crt:ro" -v "$work/leaf.key:/leaf.key:ro" nginx:alpine
+          docker run -d --name tls --network container:engine -v "$work/proxy.conf:/etc/nginx/nginx.conf:ro" -v "$work/leaf.crt:/leaf.crt:ro" -v "$work/leaf.key:/leaf.key:ro" nginx@sha256:25a0ee122bb000ec1286aa01f6dd34c8e01fb1a2c730e723398c513093cdc2c8
           for i in {1..30}; do docker exec model ollama list >/dev/null 2>&1 && break; sleep 1; done
           docker exec model ollama show "$name" | head -20
-          sed 's/DECLARE @AllowSyntheticEmbeddings bit = 0;/DECLARE @AllowSyntheticEmbeddings bit = 1;/' "$src/VectorLab.sql" > native.sql
-          native=1
-          lab <<'SQL' || native=0
+          lab <<'SQL'
           EXEC sys.sp_configure 'show advanced options',1;
           RECONFIGURE;
           EXEC sys.sp_configure 'external rest endpoint enabled',1;
@@ -142,32 +154,8 @@ jobs:
           IF @p IS NULL THROW 51302, 'Null model output', 1;
           SELECT VECTOR_DISTANCE('cosine', @p, @p) AS ProbeSelfDistance;
           SQL
-          if (( native )); then lab < native.sql || native=0; fi
-          if (( !native )); then
-            echo "::warning::SQL-native embedding setup failed. Testing storage and retrieval separately using local Ollama."
-            # Only if setup stopped before creating its first table. Never drop an existing object.
-            lab -Q "IF OBJECT_ID('dbo.SE3Question') IS NOT NULL THROW 51303,'Inspect partially loaded lab',1;"
-            sed -n '/^DECLARE @Seeds TABLE/,/^DECLARE @Probe /{ /^DECLARE @Probe /!p; }' native.sql > seeds.sql
-            {
-              echo 'SET NOCOUNT ON;'
-              cat seeds.sql
-              echo 'SELECT 0 AS Id,@Question AS txt UNION ALL SELECT LessonId,Advice FROM @Seeds ORDER BY Id;'
-            } | lab -h -1 -s '|' | tr -d '\r' | sed -E 's/^ *[0-9]+ *[|] *//;s/[[:space:]]+$//;/^$/d' > texts.txt
-            test "$(wc -l < texts.txt)" -eq 101
-            jq -Rn --arg model "$name" '{model:$model,input:[inputs]}' < texts.txt > payload
-            docker exec tls wget -qO- --header='Content-Type: application/json' --post-data="$(cat payload)" http://127.0.0.1:11434/api/embed > out.json
-            jq -e '(.embeddings|length)==101 and all(.embeddings[]; length==768 and all(.[];type=="number" and isfinite))' out.json >/dev/null
-            {
-              cat seeds.sql
-              echo 'DECLARE @Batch TABLE(Id int PRIMARY KEY, Embedding vector(768) NOT NULL);'
-              jq -r '.embeddings|to_entries[]|"INSERT @Batch VALUES (\(.key),CAST(\u0027\(.value|tojson)\u0027 AS vector(768)));"' out.json
-              echo 'DECLARE @Probe vector(768); SELECT @Probe=Embedding FROM @Batch WHERE Id=0;'
-              sed -n '/^CREATE TABLE dbo.SE3Question/,$p' native.sql |
-                sed 's/AI_GENERATE_EMBEDDINGS(Advice USE MODEL SaturdayEmbed)/b.Embedding/;s/^FROM @Seeds;$/FROM @Seeds s JOIN @Batch b ON s.LessonId=b.Id;/'
-            } | lab
-          else
-            echo 'PASS AI_GENERATE_EMBEDDINGS 100 synthetic lessons plus one saved question using SaturdayEmbed'
-          fi
+          lab < native.sql
+          echo 'PASS native AI_GENERATE_EMBEDDINGS for 100 lessons and one saved question'
           lab <<'SQL'
           SET NOCOUNT ON;
           SELECT vi.name, vi.distance_metric, vi.vector_index_type, vi.build_parameters, c.vector_dimensions
@@ -190,6 +178,8 @@ jobs:
           } > plan.sql
           if ! sql -d "$db" -y 0 -w 65535 < plan.sql > plans.txt; then tail -c 550 plans.txt; exit 1; fi
           echo 'Observed physical operators:'
+          wc -c plans.txt
+          grep -oE '(ActualRows="[^"]+"|PhysicalOp="[^"]+"|<Warnings[^>]*>|Index="[^"]+")' plans.txt | head -60 || :
           tr -d '\r\n' < plans.txt | grep -oE 'PhysicalOp="[^"]+"' | sort -u || :
           echo 'Timed runs using unmodified Compare.sql with extra assertions at the end'
           cp "$src/Compare.sql" measured.sql
@@ -218,5 +208,5 @@ jobs:
             }
             print "No executed Vector Index Seek confirmed\n";
             exit 1;' plans.txt
-          test "$native" -eq 1
+
           echo 'PASS end-to-end SQL Server 2025 native vector lab'
