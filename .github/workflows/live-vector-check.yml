@@ -1,26 +1,223 @@
-name: Live SQL Server 2025 vector check
+name: Clean download check for main ce52a7b
 on:
   push:
     branches: ['test/live-vectors-20261223']
     paths: ['.github/workflows/live-vector-check.yml']
 permissions:
   contents: read
+  actions: read
 jobs:
-  native:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
+  clean:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: ${{ matrix.os == 'windows-latest' && 4 || 9 }}
     steps:
-      - name: Fetch only the reviewed Part III SQL scripts
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Download fresh main ZIP and verify each file against ce52a7b
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $baseUrl = 'https://api.github.com/repos/mfuller333/SaturdayExportIII'
+          $rev = 'ce52a7b4ae34cf0a8f42fe4add90a2eb7e027f42'
+          $headers = @{ Authorization="Bearer $env:GH_TOKEN"; Accept='application/vnd.github+json' }
+          $sha = (Invoke-RestMethod "$baseUrl/commits/main" -Headers $headers)
+          if ($sha.sha -ne $rev) { throw 'main changed, stop before running' }
+          $tree = Invoke-RestMethod "$baseUrl/git/trees/$($sha.commit.tree.sha)?recursive=1" -Headers $headers
+          if ($tree.truncated) { throw 'Incomplete file list' }
+          $zip = Join-Path $env:RUNNER_TEMP 'SaturdayExportIII-main.zip'
+          $unpack = Join-Path $env:RUNNER_TEMP 'SE3 fresh download'
+          if (Test-Path $unpack) { throw 'Expected an empty start' }
+          Invoke-WebRequest "$baseUrl/zipball/main" -Headers $headers -OutFile $zip
+          $headers.Clear()
+          Remove-Item Env:GH_TOKEN
+          Expand-Archive -LiteralPath $zip -DestinationPath $unpack
+          $dirs = @(Get-ChildItem $unpack -Directory)
+          if ($dirs.Count -ne 1) { throw 'Unexpected archive structure' }
+          $root = $dirs[0].FullName
+          Set-Location $root
+          $blobs = @($tree.tree | Where-Object { $_.type -eq 'blob' })
+          $actual = @(Get-ChildItem -File -Recurse -Force)
+          if ($blobs.Count -ne $actual.Count) { throw "Archive has $($actual.Count) files, expected $($blobs.Count)" }
+          foreach ($item in $blobs) {
+              $file = Join-Path $root $item.path
+              $hash = git hash-object --no-filters -- "$file"
+              if ($LASTEXITCODE -ne 0 -or $hash -ne $item.sha) { throw "Source mismatch at $($item.path)" }
+          }
+          if ((Test-Path .git) -or (Test-Path bin) -or (Test-Path obj)) { throw 'Not a fresh archive' }
+          "PASS verified all $($actual.Count) files from clean ZIP against $rev on $env:RUNNER_OS"
+          "LAB_PATH=$root" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "NUGET_PACKAGES=$(Join-Path $env:RUNNER_TEMP 'se3-fresh-nuget')" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
         with:
-          persist-credentials: false
-          sparse-checkout: sql
-      - name: Run disposable SQL Server Developer, local CPU embeddings, plan and recall checks
+          dotnet-version: 10.0.x
+      - name: Build from ZIP and verify all scenarios, gate, review, MCP, budget, replay and load
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          Set-Location -LiteralPath $env:LAB_PATH
+          dotnet --version
+          dotnet restore --locked-mode --no-cache
+          if ($LASTEXITCODE) { throw 'Restore failed' }
+          dotnet build -c Release --no-restore -warnaserror
+          if ($LASTEXITCODE) { throw 'Build failed' }
+          foreach ($task in 'test','verify','run','regression','budget','benchmark') {
+              dotnet run -c Release --no-build -- $task
+              if ($LASTEXITCODE) { throw "Failure in $task" }
+          }
+          $dll='bin/Release/net10.0/SaturdayExportIII.dll'
+          dotnet $dll gate 0.15
+          if ($LASTEXITCODE) { throw 'Safe weight was refused' }
+          $bad = & dotnet $dll gate 0.30 2>&1
+          if ($LASTEXITCODE -ne 1 -or "$bad" -notmatch 'Protected case.+10') { throw "Expected rejection of 0.30 for case 10, got $bad" }
+          'PASS rejected regression weight 0.30'
+          $review = '' | dotnet $dll review
+          if ($LASTEXITCODE -ne 0 -or "$review" -notmatch 'Pending' -or "$review" -match 'SELECT s.session_id') { throw 'Review without approval must not release preview' }
+          'PASS review stays pending without interactive approval'
+          $example = ((Get-Content -Raw docs/GUARDS.md) -split '```jsonl')[1].Split('```')[0].Trim()
+          $results = @($example | dotnet $dll mcp)
+          if ($LASTEXITCODE -ne 0 -or $results.Count -ne 3 -or ($results[2] | ConvertFrom-Json).result.structuredContent.topic -ne 'overlap') { throw "Documentation MCP example failed $results" }
+          'PASS live stdio MCP using the documented transcript'
+          $old = (Get-FileHash docs/cases.js).Hash
+          dotnet $dll export
+          if ($LASTEXITCODE -ne 0 -or $old -ne (Get-FileHash docs/cases.js).Hash) { throw 'Regeneration differs from the original' }
+          'PASS re-export reproduces the demo byte for byte'
+          $refs = 0
+          foreach ($doc in Get-ChildItem -File -Filter *.md -Recurse -Force) {
+            $source = Get-Content -LiteralPath $doc.FullName -Raw
+            foreach ($hit in [regex]::Matches($source,'\]\(([^()\s]+)\)')) {
+              $part=$hit.Groups[1].Value.Split('#')[0]
+              if (-not $part -or $part -match '^[a-zA-Z]+:') { continue }
+              if (-not (Test-Path -LiteralPath (Join-Path $doc.DirectoryName $part))) { throw "Broken link in $($doc.Name) to $part" }
+              $refs++
+            }
+          }
+          "PASS $refs relative Markdown file links"
+          exit 0
+      - name: Download and check the self-contained Windows artifact
+        if: !cancelled() && runner.os == 'Windows' && env.LAB_PATH != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $zip=Join-Path $env:RUNNER_TEMP 'Windows.zip'
+          $url='https://api.github.com/repos/mfuller333/SaturdayExportIII/actions/artifacts/17665904748/zip'
+          Invoke-WebRequest -Uri $url -Headers @{Authorization="Bearer $env:GH_TOKEN"} -OutFile $zip
+          Remove-Item Env:GH_TOKEN
+          if ((Get-FileHash $zip).Hash -ne '1106847a1227069e44476e48ccd1647174a2cfcd6f0fb68c46086ff5ca6f8f93') { throw 'Downloaded package digest changed' }
+          $dest=Join-Path $env:RUNNER_TEMP 'Clean Windows package'
+          Expand-Archive -LiteralPath $zip -DestinationPath $dest
+          Set-Location $dest
+          if (Get-ChildItem -Recurse -Force -File | Where-Object { $_.Name -match '\.(jsonl|log|sqlite3?|db|env)(-.+)?$' }) { throw 'Unexpected local state in archive' }
+          .\SaturdayExportIII.exe test
+          if ($LASTEXITCODE) { throw 'Windows tests failed' }
+          .\SaturdayExportIII.exe verify
+          if ($LASTEXITCODE) { throw 'Windows replay mismatch' }
+          .\SaturdayExportIII.exe run shared
+          if ($LASTEXITCODE) { throw 'Windows investigation failed' }
+          'PASS downloaded Windows ZIP digest, file hygiene, engine, HTTP, MCP, replay and shared case'
+      - name: Exercise the downloaded browser lab offline and live at two widths
+        if: !cancelled() && runner.os == 'Linux' && env.LAB_PATH != ''
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$LAB_PATH"
+          dotnet bin/Release/net10.0/SaturdayExportIII.dll serve >"$RUNNER_TEMP/host.log" 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          for i in {1..40}; do curl -fsS http://127.0.0.1:8766/ -o /dev/null 2>/dev/null && break; sleep 0.25; done
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H 'Sec-Fetch-Site: cross-site' http://127.0.0.1:8766/api/run/shared)" = 403
+          echo 'PASS cross-site request refused'
+          printf 'APPROVE\n' | script -qec 'dotnet bin/Release/net10.0/SaturdayExportIII.dll review' /dev/null >"$RUNNER_TEMP/approval.txt"
+          grep -q 'ApprovedPreview' "$RUNNER_TEMP/approval.txt"
+          grep -q 'SELECT s.session_id' "$RUNNER_TEMP/approval.txt"
+          echo 'PASS interactive approval releases the metadata preview only'
+          cd "$RUNNER_TEMP"
+          dotnet new console -n Tour -f net10.0 --no-restore
+          cd Tour
+          dotnet add package Microsoft.Playwright --version 1.56.0 >"$RUNNER_TEMP/pkg.txt" || { tail -15 "$RUNNER_TEMP/pkg.txt"; exit 1; }
+          cat > Program.cs <<'CS'
+          using Microsoft.Playwright;
+
+          using var driver = await Playwright.CreateAsync();
+          await using var chrome = await driver.Chromium.LaunchAsync(new() { Channel="chrome", Headless=true });
+          var errors = new List<string>();
+          var guesses = new[]{"12","0","?","?","12"};
+          var results = new[]{"06:24|12 min|30 min|0 min","06:12|0 min|18 min|0 min","06:24|Unknown|18 min|12 min","06:24|Unknown|18 min|12 min","06:24|12 min|30 min|0 min"};
+          foreach (bool live in new[] {false,true})
+          foreach (int width in new[]{390,1366})
+          {
+              var page = await chrome.NewPageAsync(new() {
+                  ViewportSize = new ViewportSize {Width=width, Height=860},
+                  ReducedMotion = width==390 ? ReducedMotion.Reduce : ReducedMotion.NoPreference
+              });
+              page.SetDefaultTimeout(6000);
+              page.PageError += (_,e)=>errors.Add(e);
+              var url = live ? "http://127.0.0.1:8766/" : new Uri(Path.Combine(args[0],"docs","index.html")).AbsoluteUri;
+              await page.GotoAsync(url);
+              var mode = live ? "Live local C# run":"Recorded C# replay";
+              async Task Ready()
+              {
+                  await page.Locator("#seek:enabled").WaitForAsync();
+                  string active = await page.Locator("#mode").InnerTextAsync();
+                  if (active != mode) throw new Exception("Unexpected mode: " + active);
+              }
+              void Require(bool ok,string rule) {
+                  if (!ok) errors.Add($"{mode}, {width}px: {rule}");
+              }
+              await Ready();
+              Require(await page.EvaluateAsync<bool>("Array.from(document.images).every(i=>i.complete && i.naturalWidth>0)"),"image load");
+              Require(await page.Locator("#choices button").CountAsync()==5,"five cases");
+              Require((await page.Locator("#active").InnerTextAsync()).Contains("Both stalled"),"05:27 overlap");
+              await page.Locator("#seek").PressAsync("ArrowRight");
+              Require(await page.Locator("#readout").InnerTextAsync()=="05:28" && await page.Locator("#active").InnerTextAsync()=="Writer stalled","05:28 handoff");
+              await page.Locator("#play").ClickAsync();
+              if (width==390) Require(await page.Locator("#readout").InnerTextAsync()=="05:40","reduced motion next event");
+              else {
+                 await page.WaitForFunctionAsync("() => document.querySelector('#readout').textContent === '05:01' || document.querySelector('#readout').textContent === '05:02'");
+                 await page.Locator("#play").ClickAsync();
+                 Require((await page.Locator("#play").InnerTextAsync()).Contains("Resume"),"pause replay");
+              }
+              for (int i=0; i<5; i++) {
+                 await page.Locator("#choices button").Nth(i).ClickAsync();
+                 await Ready();
+                 await page.Locator("[data-guess='14']").ClickAsync();
+                 Require((await page.Locator("#status").InnerTextAsync()).StartsWith("Check the dependency"),"incorrect guess "+i);
+                 await page.Locator("[data-guess='"+guesses[i]+"']").ClickAsync();
+                 Require((await page.Locator("#status").InnerTextAsync()).StartsWith("You’ve got it"),"correct guess "+i);
+                 var got=string.Join("|",await page.Locator("#numbers .stat span").AllTextContentsAsync());
+                 Require(got==results[i],"case "+i+" verdict "+got);
+                 var agents=page.Locator("#agents details");
+                 Require(await agents.CountAsync()==6,"agent count "+i);
+                 await agents.Last.Locator("summary").ClickAsync();
+                 Require(await agents.Last.Locator("ol").IsVisibleAsync(),"open agent trace "+i);
+                 Require(await page.EvaluateAsync<bool>("document.documentElement.scrollWidth <= window.innerWidth + 1"),"page overflow "+i);
+                 await page.Locator("#reset").ClickAsync();
+                 await Ready();
+                 Require(await page.Locator("#result").IsHiddenAsync(),"reset "+i);
+              }
+              await page.Locator("[data-guess='12']").ClickAsync();
+              await page.Locator("#next").ClickAsync();
+              await Ready();
+              Require(await page.Locator("#choices button").First.GetAttributeAsync("aria-pressed")=="true","wrap to first case");
+              Console.WriteLine($"Checked {mode} at {width}px | 5 cases, 6 agents, replay, keyboard, reset, guesses and layout");
+              await page.CloseAsync();
+          }
+          if (errors.Count != 0) throw new Exception(string.Join("\n",errors));
+          Console.WriteLine("PASS 20 browser cases across live and recorded modes");
+          CS
+          dotnet run -c Release --no-restore -- "$LAB_PATH"
+      - name: Test downloaded SQL files with SQL Server 2025 and native Ollama
+        if: !cancelled() && runner.os == 'Linux' && env.LAB_PATH != ''
         shell: bash
         run: |
           set -euo pipefail
           work="$(mktemp -d)"
-          src="$PWD/sql"
+          src="$LAB_PATH/sql"
           cd "$work"
           cleanup() {
             if [ "$1" != 0 ]; then
