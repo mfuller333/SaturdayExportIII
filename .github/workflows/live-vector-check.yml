@@ -8,12 +8,11 @@ permissions:
 jobs:
   native:
     runs-on: ubuntu-24.04
-    timeout-minutes: 6
+    timeout-minutes: 5
     steps:
       - name: Fetch only the reviewed Part III SQL scripts
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: f22484ba6b8e1424f77160d89e84232c64be34b4
           persist-credentials: false
           sparse-checkout: sql
       - name: Run disposable SQL Server Developer, local CPU embeddings, plan and recall checks
@@ -105,8 +104,7 @@ jobs:
           ALTER DATABASE SCOPED CONFIGURATION SET PREVIEW_FEATURES = OFF;
           GO
           SQL
-          # Apply precisely the proposed SQL guard fix to the disposable checkout.
-          sed -i "s/CONVERT(int, value) = 1/CONVERT(nvarchar(30), value) IN (N'1', N'ON')/" "$src/VectorLab.sql"
+          # Require the reviewed one-line fix before enabling the synthetic test.
           echo "9efdc5dd5e89a4df4e054bf4c9c3bf7429b64bb676950c3dac34011a32acfde8  $src/VectorLab.sql" | sha256sum -c -
           sed 's/DECLARE @AllowSyntheticEmbeddings bit = 0;/DECLARE @AllowSyntheticEmbeddings bit = 1;/' "$src/VectorLab.sql" > native.sql
           # Exercise the guard separately to avoid compiling preview-only syntax with preview OFF.
@@ -210,3 +208,7 @@ jobs:
             exit 1;' plans.txt
 
           echo 'PASS end-to-end SQL Server 2025 native vector lab'
+
+          echo 'Measuring batches on the same saved 768-dimensional probe'
+          lab -s '|' < "$src/BatchTiming.sql"
+          echo 'PASS six 1000-query pairs; no model invocations in the timed section'
