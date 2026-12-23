@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Where did those 12 minutes go? · Saturday Export III</title>
+<link rel="stylesheet" href="lab.css">
+</head>
+<body>
+<header><div class="wrap top"><a href="https://sqlinsider.com/" class="brand"><svg width="31" height="34" viewBox="0 0 32 34" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><ellipse cx="13" cy="7" rx="11" ry="5"/><path d="M2 7v17c0 3 6 5 10 5m12-22v6M2 15q5 6 13 4"/><circle cx="22" cy="23" r="9" fill="#fff"/><path d="M22 17v6l4 2"/></svg>SQL Server Insider</a><nav><a href="https://sqlinsider.com/2026/12/22/beyond-bedrock-building-an-ai-assistant-that-learns/">Part II</a><a href="https://sqlinsider.com/labs/">Labs ↗</a></nav></div></header>
+<main class="wrap">
+<section class="hero"><div><span class="cap">Saturday Export &nbsp;/&nbsp; Part III</span><h1>Where did those <br><em>12 minutes</em> go?</h1><p>Five agents found 18 of the 30 missing minutes. I sent a sixth to find the other 12. It came back with 14.</p><p class="quip">Apparently, I’ve taught my AI how to bill overtime.</p></div><img src="heist.jpg" alt="A raccoon running off with a glowing slice of the clock as a detective and a new robot investigator give chase." width="1672" height="941"></section>
+<section class="case" aria-labelledby="caseTitle">
+<div class="paneltop"><span class="cap">The time heist &nbsp; / &nbsp; Synthetic case</span><span id="mode">C# replay</span></div>
+<h2 id="caseTitle">Did the writer delay the file?</h2>
+<p>The export starts at 05:00. It normally takes 54 minutes. Change the dependency and watch what happens to the finish time.</p>
+<div id="choices" role="group" aria-label="Choose the evidence"></div>
+<p id="intro"></p>
+<div class="clock"><div class="rowtop"><h3>Evidence on one clock</h3><button id="play" type="button">▶ Replay</button></div>
+<div class="axis" id="axis" aria-hidden="true"></div><div id="rows"></div>
+<div id="legend"></div><div class="controls"><output id="readout" for="seek">05:00</output><input type="range" min="0" max="84" value="40" id="seek" aria-label="Scrub through the investigation"><span id="active"></span></div></div>
+<div class="predict" id="question"><h3>How much later did the writer make delivery?</h3><div id="answers" role="group" aria-label="Predict writer impact"><button data-guess="0">0 min</button><button data-guess="12">12 min</button><button data-guess="14">14 min</button><button data-guess="?">Can’t tell yet</button></div></div>
+<div id="status" role="status"></div>
+<section id="result" hidden>
+<div class="outcomes" id="numbers"></div>
+<div class="finding"><h3 id="decision"></h3><p id="guide"></p><p id="follow"></p></div>
+<div class="rowtop"><h3>Six investigators</h3><span>Up to 6 reads each</span></div>
+<div id="agents"></div>
+<div class="pair"><button id="next" class="primary">Try the next case →</button><button id="reset">Reset this case</button></div>
+</section>
+</section>
+<aside><h2>What the clock can prove</h2><p>Each bar includes its start and excludes its end. Stacked waits can describe the same minute. The bottom row counts that minute once. Only work holding up delivery can make the file late.</p><p>All evidence is invented. No live SQL instance, AI service or sign-in required. Playback compresses time. Each trace shows the calls the C# agent made and why it stopped.</p></aside>
+<noscript>Enable JavaScript to try the replay or open lab/README.md in the source package for a text walkthrough.</noscript>
+</main>
+<footer class="wrap"><span>Mike Fuller · SQL Server Insider</span><a href="https://mfuller333.github.io/SaturdayExportII/">Revisit the five-agent lab ↗</a></footer>
+<script src="cases.js"></script><script src="lab.js"></script>
+</body></html>

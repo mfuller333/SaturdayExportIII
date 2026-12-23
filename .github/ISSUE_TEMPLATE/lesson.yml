@@ -1,0 +1,24 @@
+name: Propose a reviewed lesson
+description: Supply an example and a counterexample for human review.
+title: "[Lesson] "
+body:
+  - type: textarea
+    id: case
+    attributes:
+      label: Synthetic evidence and origin
+      description: Give invented facts, lesson name, revision and verification steps.
+    validations:
+      required: true
+  - type: textarea
+    id: action
+    attributes:
+      label: Proposed diagnostic check
+      description: Identify the task that held up delivery, which intervals overlap and how to verify the suggestion without changing production.
+    validations:
+      required: true
+  - type: textarea
+    id: counterexample
+    attributes:
+      label: When must this suggestion be withheld?
+    validations:
+      required: true

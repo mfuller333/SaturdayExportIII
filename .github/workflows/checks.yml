@@ -1,0 +1,77 @@
+name: Saturday Export III checks
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: '10.0.x'
+      - name: Restore locked dependencies
+        run: dotnet restore --locked-mode
+      - name: Compile in Release
+        run: dotnet build -c Release --no-restore -warnaserror
+      - name: Check timelines, MCP, approval, regression and HTTP
+        run: dotnet run -c Release --no-build -- test
+      - name: Verify the recorded browser cases against the C# engine
+        run: dotnet run -c Release --no-build -- verify
+      - name: Replay the Part II counterexample
+        run: dotnet run -c Release --no-build -- regression
+      - name: Require a safe example candidate weight
+        run: dotnet run -c Release --no-build -- gate 0.15
+      - name: Exercise the offline token budget
+        run: dotnet run -c Release --no-build -- budget
+      - name: Run the loopback HTTP benchmark
+        run: dotnet run -c Release --no-build -- benchmark
+
+  windows-package:
+    needs: verify
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: windows-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: '10.0.x'
+      - name: Package and exercise the Windows executable
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $output = Join-Path $env:RUNNER_TEMP 'SaturdayExportIII-win-x64'
+          $runtimeLock = Join-Path $env:RUNNER_TEMP 'packages.win-x64.lock.json'
+          dotnet publish -c Release -r win-x64 --self-contained true "-p:NuGetLockFilePath=$runtimeLock" -p:DebugType=None -o $output
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Set-Location $output
+          .\SaturdayExportIII.exe test
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          .\SaturdayExportIII.exe verify
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $private = Get-ChildItem -Recurse -File -Force | Where-Object {
+            $_.Name -match '\.(jsonl|log|sqlite3?|db|env)(-.+)?$'
+          }
+          if ($private) { throw "Unexpected local artifacts in package." }
+      - name: Store tested Windows download
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: SaturdayExportIII-win-x64
+          path: ${{ runner.temp }}/SaturdayExportIII-win-x64/
+          if-no-files-found: error
+          retention-days: 14

@@ -1,0 +1,10 @@
+[Bb]in/
+[Oo]bj/
+.vs/
+.idea/
+*.user
+*.log
+*.zip
+*.jsonl
+*.sqlite*
+.env*

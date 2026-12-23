@@ -1,0 +1,25 @@
+name: Reproduce an incorrect finding
+description: Report a reproducible problem with a synthetic incident.
+title: "[Bug] "
+body:
+  - type: dropdown
+    id: scenario
+    attributes:
+      label: Case
+      options: [shared, parallel, unknown, gap, nested, Other synthetic case]
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps and environment
+      description: Include OS, browser or .NET version, selected case and steps. Exclude real incident data and credentials.
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Expected and actual findings
+      description: List the interval timestamps, clock coverage, verified effect on completion and unexplained time.
+    validations:
+      required: true
