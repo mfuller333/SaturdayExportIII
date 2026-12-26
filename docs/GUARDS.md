@@ -46,7 +46,7 @@ Only the final review writes one JSON line per invocation to `SaturdayExportIII/
 
 ## Give Case 10 a permanent job
 
-The [four later pairs from Part II](https://github.com/mfuller333/SaturdayExportII/blob/main/cuda/Calibration.cs) now serve as regression fixtures. Both candidates in each pair already passed the evidence check. Each score blends question similarity and the earlier verified replay rate. The weight is the share given to replay history. Ties favor A.
+The [four later pairs from Part II](https://github.com/mfuller333/SaturdayExportII/blob/HEAD/cuda/Calibration.cs) now serve as regression fixtures. Both candidates in each pair already passed the evidence check. Each score blends question similarity and the earlier verified replay rate. The weight is the share given to replay history. Ties favor A.
 
 ```console
 dotnet run -c Release --no-build -- regression
