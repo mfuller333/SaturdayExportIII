@@ -1,6 +1,6 @@
 # Saturday Export III · Where Did Those 12 Minutes Go?
 
-[Play on GitHub →](lab/README.md) · [Download the lab](https://github.com/mfuller333/SaturdayExportIII/archive/refs/heads/main.zip) · [C# demo](#run-it-locally) · [Full SQL lab](sql/agents/README.md) · [MCP and review](docs/GUARDS.md) · [Read the story](ARTICLE.md) · [SQL Server Insider](https://sqlinsider.com/)
+[Play on GitHub →](lab/README.md) · [Download the lab](https://github.com/mfuller333/SaturdayExportIII/archive/HEAD.zip) · [C# demo](#run-it-locally) · [Full SQL lab](sql/agents/README.md) · [MCP and review](docs/GUARDS.md) · [Read the story](ARTICLE.md) · [SQL Server Insider](https://sqlinsider.com/)
 
 [![A raccoon steals a glowing slice of the clock as a detective and a robot give chase](docs/heist.jpg)](lab/README.md)
 
@@ -24,7 +24,7 @@ The full lab runs six C# agents with local Ollama `qwen3-embedding:0.6b` and SQL
 
 ## Play offline
 
-[Download the ZIP](https://github.com/mfuller333/SaturdayExportIII/archive/refs/heads/main.zip) and extract it. Open `docs/index.html` in your browser with the rest of the `docs` folder beside it. Playback needs no installation or database. To play directly on GitHub, [choose your first lead](lab/README.md).
+[Download the ZIP](https://github.com/mfuller333/SaturdayExportIII/archive/HEAD.zip) and extract it. Open `docs/index.html` in your browser with the rest of the `docs` folder beside it. Playback needs no installation or database. To play directly on GitHub, [choose your first lead](lab/README.md).
 
 Pick the shared gate. Drag the clock to 05:27, then 05:28. Who’s still waiting? Predict how many minutes the writer added. Open the agent traces. Switch to two independent paths and make the same prediction again.
 

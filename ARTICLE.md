@@ -10,7 +10,7 @@ It came back with fourteen.
 
 Apparently, I’ve taught my AI how to bill overtime.
 
-[Read Part II](https://sqlinsider.com/2026/12/22/beyond-bedrock-building-an-ai-assistant-that-learns/) · [Play on GitHub](lab/README.md) · [Download the lab](https://github.com/mfuller333/SaturdayExportIII/archive/refs/heads/main.zip) · [Follow the C# investigation](Engine.cs)
+[Read Part II](https://sqlinsider.com/2026/12/22/beyond-bedrock-building-an-ai-assistant-that-learns/) · [Play on GitHub](lab/README.md) · [Download the lab](https://github.com/mfuller333/SaturdayExportIII/archive/HEAD.zip) · [Follow the C# investigation](Engine.cs)
 
 [The evidence](#the-evidence) · [Six agents](#six-agents-on-one-clock) · [C#](#how-i-count-a-minute-once) · [SQL Server](#the-sql-server-version) · [Vectors](#what-if-the-vector-search-is-perfect) · [Case 10](#case-10-gets-a-permanent-job) · [Load test](#how-long-did-the-dba-wait)
 
@@ -44,7 +44,7 @@ I made two versions of the export. Both start at 5:00. Same lock, same file stal
 
 Pick the run where fixing the writer gets the file there twelve minutes sooner. Then pick the run where it buys you absolutely nothing.
 
-[Download the lab](https://github.com/mfuller333/SaturdayExportIII/archive/refs/heads/main.zip), extract it and open `docs/index.html` in your browser. Drag the clock from 5:26 to 5:28 and watch which wait ends. Give the assistant your answer before you look at its report.
+[Download the lab](https://github.com/mfuller333/SaturdayExportIII/archive/HEAD.zip), extract it and open `docs/index.html` in your browser. Drag the clock from 5:26 to 5:28 and watch which wait ends. Give the assistant your answer before you look at its report.
 
 The browser version plays recorded C# cases. To run the agents yourself, open the project folder with the .NET 10 SDK installed.
 
