@@ -16,8 +16,8 @@ internal static class Embeddings
     static string Describe(string scenario) => scenario switch
     {
         "shared" => "One export delivery gate. A query lock from 05:10 to 05:28 overlaps a single buffered writer stall from 05:26 to 05:40.",
-        "parallel" => "Independent query and file writer paths join at delivery. The query waits for a lock from 05:10 to 05:28 and the writer stalls from 05:26 to 05:40.",
-        "unknown" => "No record of the dependency between workers. A query lock from 05:10 to 05:28 overlaps a writer stall from 05:26 to 05:40.",
+        "parallel" => "The writer reads staged rows. A separate totals query must pass before release. Both start at 05:00. The query waits for a lock from 05:10 to 05:28 and the writer stalls from 05:26 to 05:40.",
+        "unknown" => "The query is required for delivery. The writer dependency is missing. A query lock from 05:10 to 05:28 overlaps a writer stall from 05:26 to 05:40.",
         "gap" => "One export delivery gate. The query lock runs from 05:10 to 05:28. A file writer stops at 05:26 with no end timestamp.",
         "nested" => "Out-of-order writer spans touch at 05:30. Another pause from 05:14 to 05:16 is nested inside a query lock from 05:10 to 05:28. Both block one delivery gate.",
         _ => throw new InvalidOperationException("Only the five synthetic incidents can be embedded.")

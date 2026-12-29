@@ -34,6 +34,28 @@ public static class EngineTests
             "three different dependency traces use identical waits");
         Check(parallel is { Runtime: 72, Finish: "06:12", ProducerFinish: 72, WriterFinish: 52,
             WriterImpact: 0, Explained: 18, Unexplained: 0, Covered: 30 }, "side branch finishes early");
+        // A closed file cannot ship until the independent totals check passes.
+        Check(parallel.Next.Contains("staged", StringComparison.OrdinalIgnoreCase)
+            && parallel.Next.Contains("totals", StringComparison.OrdinalIgnoreCase),
+            "explain why the writer can finish before the query");
+        Check(shared.Next.Contains("lock: 06:08") && shared.Next.Contains("writer: 06:12")
+            && parallel.Next.Contains("lock: 05:54") && parallel.Next.Contains("writer: 06:12"),
+            "the lock wins each one-fix comparison");
+        Check(unknown.Verdict.Contains("before 06:12") && unknown.Verdict.Contains("unknown")
+            && !unknown.Next.Contains("Fix only") && !gap.Next.Contains("Fix only"),
+            "a lower bound on release cannot predict savings without writer evidence");
+        var staged = Investigation.Snapshot("parallel");
+        Task<Report> Replay(Investigation.Evidence sample) =>
+            Investigation.RunSnapshot(sample, Memory.Search, Investigation.Deadline, CancellationToken.None);
+        var fast = await Replay(staged with { Writes = [new("writer", 26, 26)] });
+        Check(fast is { WriterFinish: 38, ProducerFinish: 72, Finish: "06:12", WriterImpact: 0 },
+            "closing the file 14 minutes earlier still leaves a 34-minute hold");
+        var late = staged with { Writes = [new("writer", 26, 66)] };
+        Check(await Rejects<InvalidOperationException>(() => Replay(late)),
+            "the old release time cannot precede the new file close");
+        var slow = await Replay(late with { Runtime = 78 });
+        Check(slow is { WriterFinish: 78, ProducerFinish: 72, Finish: "06:18",
+            WriterImpact: 6, Explained: 24, Unexplained: 0 }, "late writer changes the delivery path");
         Check(unknown is { Covered: 30, Extra: 30, WriterMinutes: 14, WriterImpact: null,
             Explained: 18, Unexplained: 12 }, "matching totals cannot establish causality");
         Check(gap is { Covered: 18, WriterMinutes: null, WriterImpact: null, Unexplained: 12 }

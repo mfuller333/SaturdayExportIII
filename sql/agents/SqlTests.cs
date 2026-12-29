@@ -32,7 +32,9 @@ internal static class SqlTests
         var unknown = await lab.Run("unknown");
         var gap = await lab.Run("gap");
         var nested = await lab.Run("nested");
-        Require(independent.Report.WriterImpact == 0 && independent.LessonId is null, "Identical waits on independent paths add zero writer delay");
+        Require(independent.Report is { WriterFinish: 52, ProducerFinish: 72, WriterImpact: 0, Finish: "06:12" }
+            && independent.LessonId is null,
+            "Staged file closes at 05:52. The totals query gates release at 06:12. No shared lesson transfers.");
         Require(unknown.Report.Unexplained == 12 && gap.Report.Unexplained == 12 &&
             unknown.LessonId is null && gap.LessonId is null, "A shared-gate lesson cannot fill either evidence gap");
         Require(nested.Report.WriterImpact == 12 && nested.LessonId == id, "Retrieve the reviewed lesson for nested shared waits");

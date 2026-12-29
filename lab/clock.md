@@ -10,7 +10,7 @@ Saturday Export III · 2 of 4 · The shared gate
 
 At exactly 05:28 the query is free. The writer still has twelve minutes to go. Our intervals include the start and exclude the end. The union covers 30 minutes.
 
-Now I have a second piece of evidence. Every minute of useful progress on this stage requires both tasks to be available. Either stall stops the same clock. The baseline has 54 minutes of work and none of these extra stalls.
+In this replay the query feeds the writer. The writer can still have an earlier batch buffered when the query blocks. The handoff trace gives me a second piece of evidence. Every minute of useful progress on this stage requires both tasks to be available. Either stall stops the same clock. The baseline has 54 minutes of work and none of these extra stalls.
 
 If I fixed the writer alone and the lock stayed exactly where it was, how much earlier would I get the file?
 

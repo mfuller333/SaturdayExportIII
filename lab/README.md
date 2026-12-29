@@ -10,9 +10,9 @@ The export started on time at 05:00. It usually takes 54 minutes. At 06:24 I hav
 | --- | --- | ---: |
 | Export waiting on 142 | 05:10–05:28 | 18 |
 | Session 142 waiting on 208 | 05:10–05:28 | 18 |
-| Separate writer stalled on buffered output | 05:26–05:40 | 14 |
+| File writer stalled on output | 05:26–05:40 | 14 |
 
-The query worker and writer both belong to this run. How many distinct minutes does the clock show with at least one of these waits active?
+The query and writer belong to this run. The query is required for release. We don't yet know where the writer got its rows. How many distinct minutes does the clock show with at least one of these waits active?
 
 - [A · 50. I have a calculator and I’m prepared to use it.](receipts.md)
 - [B · 32. Count the blocking chain once and add the writer.](receipts.md)

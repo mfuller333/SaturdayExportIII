@@ -6,7 +6,7 @@ For the standalone T-SQL exercise, run [Timeline.sql](Timeline.sql) first. It wo
 
 ## How much time can I explain?
 
-The export starts at 05:00. The query worker waits on 142, which waits on 208. That's one interval from 05:10 to 05:28. A separate writer has buffered data, so it can stall on output from 05:26 to 05:40 even while the query is blocked. This is synthetic application telemetry. No single SQL request is doing two incompatible things at once.
+The export starts at 05:00. The query waits on 142, which waits on 208. Count 05:10 to 05:28 once. A separate writer stalls on output from 05:26 to 05:40. The fixture establishes that the query is required and the lock costs 18 minutes. The missing dependency concerns only the writer. This is synthetic application telemetry.
 
 The lab uses half-open intervals, with minutes counted from 05:00. A step ending at 05:28 and another starting at 05:28 share zero minutes. This fixture assumes that a comparable run has 54 minutes of required work and zero of these additional stalls.
 
@@ -18,8 +18,8 @@ The lab uses half-open intervals, with minutes counted from 05:00. A step ending
 | Writer stop missing | 06:24 | Unknown | 18 | 18 | 12 |
 | Nested, shuffled waits | 06:24 | 4 | 30 | 30 | 0 |
 
-- Shared gate. Either stall halts the same required stage. The stage finishes after `54 + (18 + 14 − 2) = 84` minutes.
-- Independent branches. Both start together. The required finish is `max(54 + 18, 38 + 14) = 72`. The writer finishes at 05:52, twenty minutes before the query. It can stall for fourteen minutes without making the customer wait an extra second.
+- Shared gate. The query feeds the writer. The writer can still have buffered rows during the lock. Either stall freezes required progress in this simplified model. The stage takes 54 + 18 + 14 minus the two overlapping minutes, or 84 minutes.
+- Independent branches. The writer reads a batch staged before 05:00 and closes the file at 05:52 (38 + 14). A separate query checks the batch against the load totals and passes at 06:12 (54 + 18). Release is the later finish. Without the stall the file closes at 05:38. Delivery stays at 06:12. FileClosedAt and TotalsVerifiedAt describe this case only. The SQL exercise models the timestamps with table variables. Compare FixLockOnly (06:08 shared, 05:54 independent) with FixWriterOnly (06:12 in both). Both columns stay NULL for the two incomplete cases. Required query work and blocking rule out release before 06:12. That lower bound alone cannot tell us what either fix would save.
 - Unknown. The lock suspends required work. The writer's role in delivery is unverified. Thirty minutes of clock coverage alone cannot close the ticket.
 - Gap. A missing end time stays unknown. SQL returns NULL for the overlap with the missing interval. The C# tally counts overlaps between complete intervals only, so its known overlap is zero.
 - Nested. An extra two-minute writer pause falls entirely inside the lock. Splitting the longer stall into adjacent pieces changes no totals.
@@ -33,7 +33,7 @@ For real traces, preserve the instance, run, request, task, dependency and times
 Skip this extension to keep the lab entirely offline. These scripts are separate from the C# default. They use the SQL Server 2025 preview for vector indexes and approximate search. Check the installed build and index format before opting in.
 
 1. Use a disposable, isolated SQL Server 2025 database named `SaturdayExportIII_Sandbox` with compatibility level 170. The DBA must already have enabled `PREVIEW_FEATURES` there. Use an account with access to the approved model and permission to create the two tables and index in this sandbox.
-2. Verify an existing `EMBEDDINGS` external model called `SaturdayEmbed` that returns 768 dimensions. For a REST-backed model the DBA must have configured external REST access, permissions and endpoint security. Review the endpoint and billing before continuing. The lab never enables services, stores credentials or creates models.
+2. Verify an existing `EMBEDDINGS` external model called `SaturdayEmbed` that returns 768 dimensions. For a REST-backed model the DBA must have configured external REST access, permissions and endpoint security. Review the endpoint and billing before continuing. The lab never enables services, stores credentials or creates models. This is separate from the 1,024-dimensional agent lab. For Ollama, use a preconfigured HTTPS endpoint trusted by SQL Server. The agent lab's local HTTP address alone does not configure a SQL external model.
 3. Read [VectorLab.sql](VectorLab.sql). It generates one question and 100 synthetic lesson texts. It sends them to the selected model for embedding, which may use the network and cost money. The engine or service can batch or retry. Change `@AllowSyntheticEmbeddings` to `1` only if approved. Run the whole batch once in autocommit mode. Only invented text belongs in this exercise.
 4. Inspect the final index metadata. The script creates permanent tables `dbo.SE3Question` and `dbo.SE3Lesson`, then a cosine DiskANN index called `IX_SE3Cosine`. It refuses to overwrite existing objects. A failed setup can leave partial objects. Inspect the sandbox before retrying. Retire it under your usual disposable database policy after the lab.
 5. On an earlier-format SQL Server 2025 index, execute [Compare.sql](Compare.sql). It reuses the saved probe. Include the actual execution plan once to check for an approximate vector index operator and inspect warnings. If SQL Server falls back to an exact scan, label it a scan. Turn plan collection off for the timing runs.

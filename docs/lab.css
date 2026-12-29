@@ -25,3 +25,5 @@ button,summary,input{cursor:pointer}button{line-height:1.2;font-family:inherit;f
 #agents summary{line-height:1.6}#agents summary span{margin-left:4px}
 #agents li+li{margin-top:4px}
 @media(max-width:800px){#active{min-width:0}#agents details{min-width:0}#legend{font-size:12px}.controls{gap:9px}}
+#milestones:not([hidden]) {display:flex;flex-wrap:wrap;gap:.5rem;margin:1rem 0}
+#milestones button {min-height:44px;flex:1 1 10rem;white-space:normal}

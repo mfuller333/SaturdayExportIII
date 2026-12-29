@@ -46,7 +46,11 @@ dotnet $lab retire 1
 dotnet $lab show 3
 ~~~
 
+In the shared replay the query feeds the writer. Either wait stops the same stage. On independent paths a batch is already in staging at 05:00. The writer closes the file at 05:52. A separate SQL query checks that batch against the load totals and clears release at 06:12. These times are synthetic. The demo does not write a customer file or actually run that totals query.
+
 The shared writer contributes 12 minutes. The independent writer contributes zero. Unknown dependencies and incomplete observations leave time unexplained. An older report keeps the original reasoning after you retire a lesson.
+
+The shared lesson qualifies when you investigate the same evidence again. On the independent run its six-field evidence similarity is 0.80, below 0.95. No shared lesson is recalled. The nested shared case passes the evidence check. In the two incomplete cases the lab still knows the lock stopped required work. Neither case can establish the writer's contribution.
 
 ### Why two vectors?
 

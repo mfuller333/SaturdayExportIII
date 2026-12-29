@@ -20,7 +20,7 @@ Apparently, I’ve taught my AI how to bill overtime.
 | Test SQL on a GitHub VM | [Run the 15-minute maximum workflow](sql/agents/README.md#use-a-github-vm-for-one-investigation) | Test logs. The temporary database is removed |
 | Keep your history | [Full SQL lab](sql/agents/README.md#keep-the-evidence-on-your-own-computer) · [SQL Server 2025 Developer download](https://www.microsoft.com/en-us/sql-server/sql-server-downloads) | Evidence, reports and reviewed lessons in SQL Server |
 
-The full lab runs six C# agents with local Ollama `qwen3-embedding:0.6b` and SQL Server 2025 native 1,024-dimensional vectors. Use the current source and the [SQL setup guide](sql/agents/README.md). The browser and root C# demos still run independently.
+The full lab runs six C# agents with local Ollama `qwen3-embedding:0.6b` and SQL Server 2025 native 1,024-dimensional vectors. Use the current source and the [SQL setup guide](sql/agents/README.md). The portable C# lab runs all six agents without a model call. The offline browser plays back their reports.
 
 ## Play offline
 
@@ -57,7 +57,7 @@ dotnet run -c Release --no-build -- run shared
 dotnet run -c Release --no-build -- run parallel
 ```
 
-Both runs start at 05:00. The query worker waits on session 142, which waits on 208. The same 18 minutes run from 05:10 to 05:28. A separate writer working on buffered rows stalls from 05:26 to 05:40. One SQL request never has to be in two waits at once.
+Both runs start at 05:00. The query waits on 142, which waits on 208. Count 05:10 to 05:28 once. The writer stalls from 05:26 to 05:40. We know the query held up required work for 18 minutes in every case. The part we're investigating is the writer.
 
 The [interval sweep](Engine.cs) clips complete intervals to the run, sorts by start and extends each merged interval to the furthest end seen. We include the start and exclude the end. The two stalls cover `18 + 14 − 2 = 30` minutes of clock time. Now ask when the file could have gone out if I’d fixed just the writer.
 
@@ -74,13 +74,15 @@ The [interval sweep](Engine.cs) clips complete intervals to the run, sorts by st
 
 All durations are minutes. The baseline has 54 minutes of required work and none of these extra stalls. The main path lost 18 verified minutes to blocking in every case.
 
-- Shared gate. Either stall halts progress. With only the lock, the file would finish at 06:12. Add the writer stalls and it finishes at 06:24. Those twelve minutes are the writer’s incremental effect with the lock held fixed.
-- Independent paths. Delivery waits for the slower branch. The writer finishes at 05:52 after `38 + 14` minutes. The query finishes at 06:12 after `54 + 18`. Fixing the writer buys me precisely zero minutes. I’ll cancel the storage shopping trip.
-- Missing dependency. Both timestamps are present. We need the handoff between tasks before assigning the twelve minutes.
+- **Shared gate.** The query supplies the file rows. An earlier batch can still be in the writer's buffer when the query blocks. This simplified replay stops the delivery clock for either stall. It gives no credit for work that might overlap in a real pipeline. The file goes out at 06:24. Fix just the writer and it goes out at 06:12.
+- **Independent paths.** The writer reads a batch staged before 05:00. A separate query checks that batch against the load totals. The writer closes the file at 05:52 (38 + 14 minutes). The check passes at 06:12 (54 + 18). Both are required. Fix the writer and the file closes at 05:38. I've stretched a twenty-minute coffee break to thirty-four minutes. The customer still gets the file at 06:12.
+- **Missing dependency.** A separate trace establishes 54 minutes of required work plus 18 minutes lost to blocking with no catch-up. Release before 06:12 is impossible in this replay. The missing writer handoff leaves twelve minutes unexplained at 06:24. I cannot predict savings from either fix. Without the query evidence too, even the 18 minutes would be a wait observation only.
 - Missing end time. The open writer interval stays in the evidence. Only complete intervals contribute to the totals.
 - Nested waits. A pause inside the lock and two touching writer intervals arrive out of order. The raw total rises to 34. The clock still covers 30.
 
 </details>
+
+If I get one fix in either complete example, I fix the lock. With the remaining waits held fixed, the shared gate finishes at 06:08. On independent paths the totals pass at 05:54 and the file is already closed. Fixing only the writer gives me 06:12 in both runs.
 
 ## Follow the six investigators
 
@@ -92,7 +94,7 @@ All durations are minutes. The baseline has 54 minutes of required work and none
 | Locks | Was there a material wait? | Walk from the direct owner to the head. Stop on a cycle, gap or exhausted budget. |
 | Plan | Do completed reads and plan match? | A discrepancy warrants review. |
 | Load order | Were statistics current after the load? | If maintenance ran early, check whether the plan changed. |
-| Memory | What did the last DBA want checked? | Verify timestamps and dependency evidence before using the advice. |
+| Institutional Memory | What did the last DBA want checked? | Verify timestamps and dependency evidence before using the advice. |
 | I/O & Storage | Did the writer hold up delivery? | Check the join and, when independent, the writer’s usual work. |
 
 The workers share a two-second deadline. A timeout leaves the calculation unfinished and the local API returns HTTP 504. The agents check cancellation at tool boundaries. The deadline covers investigation only. It cannot forcibly stop a tool that ignores cancellation.
@@ -120,7 +122,7 @@ Use [Timeline.sql](sql/Timeline.sql) in a SQL Server 2025 test session to replay
 
 ## Extend it
 
-Extend the independent writer’s stall from 05:40 to 06:06. The raw wait grew by 26 minutes. How many of those reach the customer? Keep the same baseline and calculate both branch finishes. Add the example as a separate test so the original case keeps you honest.
+Change only a copy of the independent case. Keep the writer stall's start at 05:26 and extend its end to 06:06 (minute 66). The writer now needs 38 + 40 minutes, so set Runtime to 78 as well. The check finishes at 06:12, but the file closes at 06:18. Six of the extra 26 minutes reach the customer. Leave Runtime at 72 as a negative control. The engine must reject a release before file close. Both checks are in [EngineTests.cs](EngineTests.cs).
 
 See [Contributing](CONTRIBUTING.md) for updating the recorded replay, [agent instructions](AGENTS.md) for evidence rules and [Security](SECURITY.md) for local boundaries and private reporting.
 
