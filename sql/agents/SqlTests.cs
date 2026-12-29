@@ -20,12 +20,12 @@ internal static class SqlTests
         Require(original.LessonId is null && original.Report.WriterImpact == 12, "No implicit lesson from the demo");
         var id = await lab.Propose(original.EvidenceId, advice);
         var pending = await lab.Investigate(original.EvidenceId);
-        Require(pending.LessonId is null && pending.Report.Agents.Single(a => a.Name=="Memory").Stop=="No reviewed advice.",
+        Require(pending.LessonId is null && pending.Report.Agents.Single(a => a.Name == "Institutional Memory").Stop=="No reviewed advice.",
             "A proposed lesson stays out of search");
         lab.Review(id, true);
         var approved = await lab.Investigate(original.EvidenceId);
         Require(approved.LessonId == id && approved.Similarity is > 0.999 and < 1.0001 && approved.EvidenceSimilarity is > 0.99999 &&
-            approved.Report.Agents.Single(a => a.Name=="Memory").Trace.Any(t => t.Contains(advice)),
+            approved.Report.Agents.Single(a => a.Name == "Institutional Memory").Trace.Any(t => t.Contains(advice)),
             "SQL retrieves the approved 1024-dimensional Ollama lesson with near-unit cosine similarity");
 
         var independent = await lab.Run("parallel");

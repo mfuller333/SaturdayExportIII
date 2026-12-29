@@ -68,7 +68,8 @@ public static class EngineTests
                 $"{r.Scenario} retains the Part II chain");
             Check(r.Raw == r.Covered + r.Overlap && r.Explained + r.Unexplained == r.Extra
                 && r.Extra == r.Runtime - r.Baseline && r.Explained <= r.Covered, $"{r.Scenario} accounting");
-            Check(r.Agents.Select(a => a.Name).Distinct().Count() == 6 && r.Agents.Length == 6
+            Check(r.Agents.Select(a => a.Name).SequenceEqual(
+                    ["Timing", "Locks", "Plan", "Load order", "Institutional Memory", "I/O & Storage"])
                 && r.Agents.All(a => a.Calls is > 0 and <= 6 && a.Trace.Length == a.Calls && a.Stop.Length > 0),
                 $"{r.Scenario} bounded investigations");
         }

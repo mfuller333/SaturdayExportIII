@@ -9,7 +9,7 @@ dotnet run -c Release --no-build -- test
 
 ## Give the assistant a memory with a very small vocabulary
 
-The [Memory agent](../Engine.cs) reads one approved check. Merge overlapping waits once, then establish which task held up delivery. If you can’t establish that dependency, an exact sum is still a guess.
+The [Institutional Memory agent](../Engine.cs) reads one approved check. Merge overlapping waits once, then establish which task held up delivery. If you can’t establish that dependency, an exact sum is still a guess.
 
 The in-process read and the [local MCP server](../Memory.cs) use the same fixed catalog. It contains three synthetic revision-one checks. The tool accepts an optional topic of `overlap`, `identity` or `regression`. Omit the topic to get the same advice as the agent. This is a controlled lookup. It has no network client, database handle, history reader or approval method.
 

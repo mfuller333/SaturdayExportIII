@@ -258,7 +258,7 @@ In the [full SQL Server 2025 lab](sql/agents/README.md), I run the shared case, 
 
 Good. Otherwise, I’ve just taught six agents to make the same mistake faster.
 
-The agent lab uses 1,024-dimensional embeddings. I used a separate 768-dimensional experiment to compare exact and approximate search on 100 synthetic lessons. All ten IDs matched in six runs. The first answer I could use came in fifth. Lesson 41 told me to get the missing trace.
+The agent lab uses 1,024-dimensional embeddings. I used a separate 768-dimensional experiment to compare exact and approximate search on 100 synthetic lessons. All ten IDs matched in six runs. The median over [six pairs of 1,000 lookups](sql/BatchTiming.sql) was 0.257 ms per exact lookup and 1.125 ms with the index, including result table work. The first answer I could use came in fifth. Lesson 41 told me to get the missing trace.
 
 <details>
 <summary>Compare vector searches</summary>
