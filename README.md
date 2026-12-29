@@ -1,8 +1,8 @@
 # Saturday Export III · Where Did Those 12 Minutes Go?
 
-[Play on GitHub →](lab/README.md) · [Download the lab](https://github.com/mfuller333/SaturdayExportIII/archive/HEAD.zip) · [C# demo](#run-it-locally) · [Full SQL lab](sql/agents/README.md) · [MCP and review](docs/GUARDS.md) · [Read the story](ARTICLE.md) · [SQL Server Insider](https://sqlinsider.com/)
+**[Play the live demo →](https://mfuller333.github.io/SaturdayExportIII/)** · **[Read Part III](https://sqlinsider.com/2026/12/29/saturday-export-%c2%b7-part-iii-where-did-those-12-minutes-go/)** · [GitHub walkthrough](lab/README.md) · [Download the lab](https://github.com/mfuller333/SaturdayExportIII/archive/HEAD.zip) · [C# demo](#run-it-locally) · [Full SQL lab](sql/agents/README.md) · [MCP and review](docs/GUARDS.md) · [Article on GitHub](ARTICLE.md) · [SQL Server Insider](https://sqlinsider.com/)
 
-[![A raccoon steals a glowing slice of the clock as a detective and a robot give chase](docs/heist.jpg)](lab/README.md)
+[![A raccoon steals a glowing slice of the clock as a detective and a robot give chase](docs/heist.jpg)](https://mfuller333.github.io/SaturdayExportIII/)
 
 I sent five agents looking for 30 missing minutes. They found 18. I hired a sixth to find the other 12.
 
