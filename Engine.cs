@@ -56,6 +56,9 @@ public static class Investigation
         return finish;
     }
 
+    // Each fixture independently establishes the required query path and its 54-minute baseline.
+    // Gate describes how the writer participates. Unknown removes only the writer dependency.
+    // In Parallel, ProducerFinish is the totals check. The file rows were staged before 05:00.
     internal enum Gate { Shared, Parallel, Unknown }
     internal sealed record Evidence(string Id, string Title, int Runtime, Gate Gate, CaptureInterval[] Writes)
     {
@@ -116,7 +119,7 @@ public static class Investigation
         var log = new Notebook("Timing", ct);
         int start = log.Read("Actual start", () => e.Started, Clock);
         int finish = log.Read("Actual finish", () => e.Started + e.Runtime, Clock);
-        int normal = log.Read("Comparable runtime", () => e.Baseline, n => $"{n} min");
+        int normal = log.Read("Required work from the baseline trace", () => e.Baseline, n => $"{n} min");
         int duration = finish - start;
         string result = "No excess runtime.";
         if (duration > normal)
@@ -149,7 +152,7 @@ public static class Investigation
     private static (AgentResult Agent, CaptureInterval Wait, int? Head) Locks(Evidence e, CancellationToken ct)
     {
         var log = new Notebook("Locks", ct);
-        var wait = log.Read("Check export wait", () => e.Lock, Show);
+        var wait = log.Read("Check blocking on required work (no catch-up)", () => e.Lock, Show);
         if (wait.End is null || wait.End - wait.Start < 5)
             return (log.Stop("No confirmed wait of at least five minutes."), wait, null);
         int direct = log.Read("Find direct owner", () => e.DirectOwner, id => $"session {id}");
@@ -183,7 +186,7 @@ public static class Investigation
 
     private static AgentResult Recall(Evidence e, CancellationToken ct, Func<string> search)
     {
-        var log = new Notebook("Memory", ct);
+        var log = new Notebook("Institutional Memory", ct);
         string advice = log.Read("search_reviewed_lessons", search, text => text);
         if (string.IsNullOrWhiteSpace(advice)) return log.Stop("No reviewed advice.");
         var writes = log.Read("Cross-check writer events", () => e.Writes, a => $"{a.Length} recorded");
@@ -196,7 +199,7 @@ public static class Investigation
     private static (AgentResult Agent, CaptureInterval[] Writes, Gate Gate, int? SideWork) IO(Evidence e, CancellationToken ct)
     {
         var log = new Notebook("I/O & Storage", ct);
-        var writes = log.Read("Read buffered writer trace", () => e.Writes, a => string.Join(", ", a.Select(Show)));
+        var writes = log.Read("Read file writer trace", () => e.Writes, a => string.Join(", ", a.Select(Show)));
         if (writes.Length == 0 || writes.Any(w => w.End is null))
             return (log.Stop("Incomplete trace. Obtain the missing writer evidence."), writes, Gate.Unknown, null);
         Gate gate = log.Read("What must finish before delivery?", () => e.Gate, g => g.ToString());
@@ -205,7 +208,7 @@ public static class Investigation
         if (gate == Gate.Shared)
             return (log.Stop("Both stalls pause the same progress gate. Merge them."), writes, gate, null);
         int sideWork = log.Read("Compare independent writer baseline", () => e.WriterWork, n => $"{n} min");
-        return (log.Stop("Replay each path separately. Delivery waits for both."), writes, gate, sideWork);
+        return (log.Stop("Check when the staged file closed and when the totals query passed. Release needs both."), writes, gate, sideWork);
     }
 
     public static async Task<Report> Run(string scenario, CancellationToken token = default)
@@ -275,24 +278,28 @@ public static class Investigation
             int finish = FinishAfter(time.Baseline, merged);
             impact = finish - lockOnly;
             verdict = $"The shared gate lost {covered} minutes. The writer added {impact} after overlap.";
-            next = "Remove the writer stalls in the replay. Compare the finish with the lock still present.";
+            int withoutLock = FinishAfter(time.Baseline, writer);
+            next = "The query feeds the writer. Either stall pauses this stage. No catch-up. " +
+                $"Fix only the lock: {Clock(time.Start + withoutLock)}. Fix only the writer: {Clock(time.Start + lockOnly)}.";
         }
         else if (output.SideWork is int side)
         {
             producerFinish = lockOnly;
             writerFinish = FinishAfter(side, writer);
             impact = Math.Max(lockOnly, writerFinish.Value) - Math.Max(lockOnly, side);
-            verdict = $"The writer finished at minute {writerFinish}. The main path finished at {lockOnly}. The writer added {impact} minutes.";
-            next = "Compare both finish times at the join. A busy worker can still finish early.";
+            verdict = $"File closed at {Clock(time.Start + writerFinish.Value)}. Totals verified at {Clock(time.Start + lockOnly)}. The writer added {impact} minutes to delivery.";
+            int withoutLock = Math.Max(time.Baseline, writerFinish.Value);
+            next = "The writer reads staged rows. A separate query checks the load totals. Release waits for both. " +
+                $"Fix only the lock: {Clock(time.Start + withoutLock)}. Fix only the writer: {Clock(time.Start + Math.Max(lockOnly, side))}.";
         }
         else if (complete)
         {
-            verdict = $"The waits cover {covered} minutes. Only the lock is verified on the delivery path.";
-            next = "Capture the dependency and branch finish times before assigning the remaining delay.";
+            verdict = $"The waits cover {covered} minutes. Required work and blocking rule out release before {Clock(time.Start + lockOnly)}. Savings from either fix are unknown.";
+            next = "The query is required. Capture the writer handoff, both finish times and the release event before assigning the remaining delay.";
         }
         else
         {
-            verdict = "The writer trace has no end time. Totals include complete waits only.";
+            verdict = "The writer trace has no end time. Only the lock on required work is verified. Savings from either fix are unknown.";
             next = "Capture the writer end event for this run. Never substitute the export finish.";
         }
 

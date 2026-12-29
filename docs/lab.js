@@ -21,10 +21,10 @@
     return [Math.floor(t / 60) % 24, t % 60].map(n => String(n).padStart(2, '0')).join(':');
   };
   const clues = {
-    shared: 'The writer has buffered rows. Both it and the query can stall at once. Either stall freezes the same delivery stage.',
-    parallel: 'Both branches start at 05:00. The query needs 54 minutes of work, the writer needs 38. Delivery waits for both to finish.',
-    unknown: 'The export ran 84 minutes. The lock held up delivery. We have both timestamps for the writer, but no record of what depended on it.',
-    gap: 'The export ran 84 minutes. The lock held up delivery. The writer logged a stall at 05:26, then its recorder went quiet.',
+    shared: 'The query feeds the writer. Buffered rows can still be waiting on storage when the query blocks. In this model either stall stops the same stage.',
+    parallel: 'All rows were staged before 05:00. The writer needs 38 minutes to write them. A separate SQL query needs 54 minutes to check the batch against the load totals. Both must finish before release.',
+    unknown: 'The export ran 84 minutes. A separate trace confirms 54 minutes of required work plus 18 blocked, with no catch-up. We have both writer timestamps but no handoff.',
+    gap: 'The export ran 84 minutes. The lock stopped required work for 18 minutes. The writer logged a stall at 05:26, then its recorder went quiet.',
     nested: 'Both workers pause the same delivery stage. One writer stall sits inside the lock. Two more touch at 05:30. The logger sent them out of order.'
   };
   let current, index, animation = 0, position = 0, request, events = [], revealed = false;
@@ -88,7 +88,7 @@
     const times = ranges => ranges.map(r => clock(r.start) + (r.end === null ? '–?' : '–' + clock(r.end))).join(', ');
     byId('legend').textContent = 'Lock ' + times(locks) + '  ·  Writer ' + times(writes) +
       (overlaps.length ? '  ·  Stripes mark ' + current.overlap + ' min counted twice.' : '  ·  Missing stop excluded.');
-    events = [...new Set([0, ...current.intervals.flatMap(r => [r.start, r.end]), windowMinutes]
+    events = [...new Set([0, ...current.intervals.flatMap(r => [r.start, r.end]), current.writerFinish, current.producerFinish, current.runtime, windowMinutes]
       .filter(n => n !== null))].sort((a,b) => a - b);
     move(27);
   }
@@ -102,7 +102,11 @@
     if (byId('readout').textContent !== time) byId('readout').textContent = time;
     const active = current.intervals.filter(r => r.start <= t && r.end !== null && t < r.end);
     const missing = current.intervals.some(r => r.end === null && t >= r.start);
-    const note = revealed && t >= current.runtime ? 'Delivered at ' + current.finish
+    const staged = current.scenario === 'parallel';
+    const note = revealed && t >= current.runtime ? 'Released at ' + current.finish
+      : staged && t >= current.writerFinish && t < current.producerFinish ? 'File closed. Checking totals.'
+      : staged && t >= current.producerFinish ? 'Totals verified.'
+      : staged && active.length === 1 && active[0].source === 'lock' ? 'Totals blocked. Writer has staged rows.'
       : missing ? 'Writer stop unknown' : active.length > 1 ? 'Both stalled · count once'
       : active.length ? (active[0].source === 'lock' ? 'Lock wait' : 'Writer stalled') : 'No recorded stall';
     if (byId('active').textContent !== note) {
@@ -167,13 +171,25 @@
       return node;
     }));
     byId('decision').textContent = r.verdict;
+    const jumps = byId('milestones');
+    jumps.replaceChildren();
+    jumps.hidden = r.scenario !== 'parallel';
+    if (!jumps.hidden) {
+      for (const [label, when] of [['File closed', r.writerFinish], ['Totals verified', r.producerFinish]]) {
+        const jump = make('button', label + ' ' + clock(when));
+        jump.type = 'button';
+        jump.addEventListener('click', () => { pause(true); move(when); });
+        jumps.append(jump);
+      }
+    }
     const arithmetic = r.writerMinutes === null ? 'Only the 18-minute lock has both endpoints.'
       : r.raw + ' min of observations − ' + r.overlap + ' min of overlap = ' + r.covered + ' min of coverage.';
-    const rerun = r.writerImpact === null ? 'We can’t predict the finish without the writer stall.'
-      : 'Keep the lock and remove the writer stalls. The file would arrive at ' + clock(r.runtime - r.writerImpact) + '.';
-    const branches = r.writerFinish === null ? '' : ' Writer done at ' + clock(r.writerFinish) +
-      ', query done at ' + clock(r.producerFinish) + '.';
-    byId('guide').textContent = arithmetic + branches + ' ' + rerun;
+    const rerun = r.writerImpact === null ? '' : ' Fixing only the writer saves ' + r.writerImpact + ' min.';
+    const branches = r.writerFinish === null ? '' : ' The file waits ' +
+      Math.max(0, r.producerFinish - r.writerFinish) + ' minutes after close. ' +
+      'Without its stall the writer closes it at ' + clock(r.writerFinish - r.writerMinutes) + ', then waits ' +
+      Math.max(0, r.producerFinish - r.writerFinish + r.writerMinutes) + ' minutes for the check.';
+    byId('guide').textContent = arithmetic + branches + rerun;
     byId('follow').textContent = r.next;
     byId('agents').replaceChildren(...r.agents.map(trace));
     byId('result').hidden = false;

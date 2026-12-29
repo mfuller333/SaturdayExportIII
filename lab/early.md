@@ -1,9 +1,9 @@
-# Somebody has to wait for the query
+# File closed. Can I send it?
 
 Saturday Export III · Check the finish line
 
-The writer has finished at 05:52. The query keeps going until 06:12. Delivery waits for the slower branch.
+At 05:52 every staged row is in the file. I'm still waiting for the separate totals query. It passes at 06:12. That's when I can release the file.
 
-At 06:12 the writer has already had twenty minutes to help itself to the good coffee. Speeding it up only makes the coffee disappear earlier.
+Fix the writer and the file closes at 05:38. I've extended my coffee break from twenty minutes to thirty-four. The customer still gets the file at 06:12.
 
 [Open the final report →](report.md) · [Revisit both paths](join.md)

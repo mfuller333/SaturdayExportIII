@@ -27,7 +27,10 @@ DECLARE @Waits TABLE (
     PRIMARY KEY (RunId, SampleId)
 );
 -- The query waited for 142 while 142 waited for 208. This is ONE query interval.
--- The writer handles previously buffered data and can stall alongside the query.
+-- Every case has a verified query delay. Only the writer dependency varies.
+-- Shared: the query feeds the writer. Either stall stops the delivery clock.
+-- Independent: the writer reads an already staged batch. A separate query
+-- checks its totals. Release requires both a closed file and a passing check.
 INSERT @Waits
 SELECT RunId, 1, 'query', 10, 28 FROM @Runs WHERE RunId <= 5
 UNION ALL
@@ -124,7 +127,21 @@ IF (SELECT COUNT(*) FROM @Islands WHERE RunId = 6 AND Lane = 'clock') <> 2
 SELECT r.Scenario, DATEADD(minute, r.FinishMin, @Start) AS FinishedAt,
        r.FinishMin - @QueryWork AS ExtraRuntimeMin,
        t.QueryMin, t.WriterMin, t.QueryMin + t.WriterMin - t.CoveredMin AS OverlapMin,
-       t.CoveredMin, t.ExplainedMin, t.OpenMin
+       t.CoveredMin, t.ExplainedMin, t.OpenMin,
+       CASE WHEN r.Dependency = 'independent'
+            THEN DATEADD(minute, @WriterWork + t.WriterMin, @Start) END AS FileClosedAt,
+       CASE WHEN r.Dependency = 'independent'
+            THEN DATEADD(minute, @QueryWork + t.QueryMin, @Start) END AS TotalsVerifiedAt,
+       -- In these complete fixtures the remaining stalls occur before the
+       -- work would finish. Keep their timestamps fixed when removing one.
+       DATEADD(minute, CASE r.Dependency
+           WHEN 'shared' THEN @QueryWork + t.WriterMin
+           WHEN 'independent' THEN GREATEST(@QueryWork, @WriterWork + t.WriterMin)
+       END, @Start) AS FixLockOnly,
+       DATEADD(minute, CASE r.Dependency
+           WHEN 'shared' THEN @QueryWork + t.QueryMin
+           WHEN 'independent' THEN GREATEST(@QueryWork + t.QueryMin, @WriterWork)
+       END, @Start) AS FixWriterOnly
 FROM @Report AS t JOIN @Runs AS r ON r.RunId = t.RunId ORDER BY r.RunId;
 
 SELECT RunId, Lane, FirstMin, LastMin, LastMin - FirstMin AS Minutes

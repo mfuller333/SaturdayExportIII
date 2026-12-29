@@ -12,12 +12,14 @@ The independent writer finished at 05:52. The query finished at 06:12. The custo
 | Writer end missing | Unknown | 12 min | Get the writer’s stop event for this execution. |
 | Nested and shuffled waits | 12 min | 0 | Sort the intervals and carry forward the furthest end. |
 
-One more test. I have both complete wait intervals and a 06:24 finish, but I’ve lost the dependency trace. Can I close the ticket because the numbers add up?
+If I get one fix, I fix the lock. At the shared gate that buys me sixteen minutes and a 06:08 finish. On independent paths the file is closed at 05:52 and the totals pass at 05:54. It leaves on time.
+
+One more test. A separate trace shows 54 minutes of required work, plus 18 minutes behind the lock with no catch-up. I have both wait intervals and a 06:24 finish, but I've lost the writer handoff. Can I close the ticket because the numbers add up?
 
 <details>
 <summary>Read the DBA’s answer</summary>
 
-I can account for the verified 18-minute lock delay. I can show 30 minutes of wait coverage. I still owe you twelve minutes of explanation. The clock tells me when the writer stopped. I need the dependency trace to tell me who cared.
+The earliest possible release was 06:12. I can't promise either fix would have moved the actual release. I can show 30 minutes of wait coverage. I still owe you twelve minutes of explanation. The clock tells me when the writer stopped. I need the dependency trace to tell me who cared.
 
 </details>
 

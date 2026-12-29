@@ -20,19 +20,21 @@ internal static class SqlTests
         Require(original.LessonId is null && original.Report.WriterImpact == 12, "No implicit lesson from the demo");
         var id = await lab.Propose(original.EvidenceId, advice);
         var pending = await lab.Investigate(original.EvidenceId);
-        Require(pending.LessonId is null && pending.Report.Agents.Single(a => a.Name=="Memory").Stop=="No reviewed advice.",
+        Require(pending.LessonId is null && pending.Report.Agents.Single(a => a.Name == "Institutional Memory").Stop=="No reviewed advice.",
             "A proposed lesson stays out of search");
         lab.Review(id, true);
         var approved = await lab.Investigate(original.EvidenceId);
         Require(approved.LessonId == id && approved.Similarity is > 0.999 and < 1.0001 && approved.EvidenceSimilarity is > 0.99999 &&
-            approved.Report.Agents.Single(a => a.Name=="Memory").Trace.Any(t => t.Contains(advice)),
+            approved.Report.Agents.Single(a => a.Name == "Institutional Memory").Trace.Any(t => t.Contains(advice)),
             "SQL retrieves the approved 1024-dimensional Ollama lesson with near-unit cosine similarity");
 
         var independent = await lab.Run("parallel");
         var unknown = await lab.Run("unknown");
         var gap = await lab.Run("gap");
         var nested = await lab.Run("nested");
-        Require(independent.Report.WriterImpact == 0 && independent.LessonId is null, "Identical waits on independent paths add zero writer delay");
+        Require(independent.Report is { WriterFinish: 52, ProducerFinish: 72, WriterImpact: 0, Finish: "06:12" }
+            && independent.LessonId is null,
+            "Staged file closes at 05:52. The totals query gates release at 06:12. No shared lesson transfers.");
         Require(unknown.Report.Unexplained == 12 && gap.Report.Unexplained == 12 &&
             unknown.LessonId is null && gap.LessonId is null, "A shared-gate lesson cannot fill either evidence gap");
         Require(nested.Report.WriterImpact == 12 && nested.LessonId == id, "Retrieve the reviewed lesson for nested shared waits");
