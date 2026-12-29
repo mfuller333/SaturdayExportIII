@@ -23,11 +23,13 @@ All six agents in the portable lab run in C# without a model call. The offline b
 
 ## The Evidence
 
-The export starts at 5:00 a.m. It normally takes 54 minutes. The file is due at 5:54. On the Saturday that started all this, the job finished successfully at 6:24.
+The export starts at 5:00 a.m. It normally takes 54 minutes. The file is due at 5:54. On both Saturdays in Part II, the job finished successfully at 6:24.
 
 SQL Server Agent gave me a green check mark. The gentleman waiting for the file gave me a phone call.
 
-In Part II, the export waited on session 142, which was waiting on 208. I counted those eighteen minutes once. Today I’ve got something I didn’t have when I wrote that story. I built a second trace for the lab, this time from the application writing the file.
+I’m picking up where we left off on the second Saturday, the one labeled **Today** in the Part II lab. The plan looked fine. The export waited on session 142, which was waiting on 208. I counted those eighteen minutes once. That left me twelve minutes short.
+
+For this lab, I added a trace from the application writing the file.
 
 | Who stopped making progress? | From | Until | Minutes |
 | --- | --- | --- | ---: |
@@ -354,7 +356,7 @@ I started this trying to teach an assistant how to investigate a slow export. So
 
 “What time does the customer get the file?”
 
-Back on that first Saturday, it’s 6:12 in the morning. My kids are at the breakfast table waiting for me. I’m at my desk waiting for the file.
+It’s 6:12 that Saturday morning. My kids are at the breakfast table waiting for me. I’m at my desk waiting for the file.
 
 “Dad, are you coming?”
 
@@ -366,4 +368,4 @@ That’s why I want 5:54 back.
 
 And if my sixth agent puts in for overtime, I’m approving it. It can take the time off next Saturday. So can I.
 
-Mike
+— Mike
